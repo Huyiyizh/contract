@@ -63,14 +63,31 @@ jobs:
             --exclude='./deploy/contract-mysql-deploy-receiver.sh' \
             .
 
+          payload="$RUNNER_TEMP/contract-deploy.payload"
           {
             printf '%s\n' "$GITHUB_SHA"
             cat "$archive"
-          } | ssh \
-            -i "$HOME/.ssh/contract_deploy" \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            -o ConnectTimeout=20 \
-            "$DEPLOY_USER@$DEPLOY_HOST"
+          } > "$payload"
+
+          for attempt in 1 2 3 4 5; do
+            if ssh \
+              -i "$HOME/.ssh/contract_deploy" \
+              -o BatchMode=yes \
+              -o IdentitiesOnly=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o ConnectTimeout=20 \
+              -o ServerAliveInterval=15 \
+              -o ServerAliveCountMax=2 \
+              "$DEPLOY_USER@$DEPLOY_HOST" < "$payload"; then
+              echo "Deployment SSH completed on attempt $attempt"
+              exit 0
+            else
+              status=$?
+              echo "SSH deployment attempt $attempt failed (exit $status)" >&2
+              if [[ "$attempt" -lt 5 ]]; then sleep $((attempt * 5)); fi
+            fi
+          done
+          echo 'All deployment SSH attempts failed.' >&2
+          exit 1
+
