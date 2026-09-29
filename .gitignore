@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+node_modules/
+data/*
+!data/.gitkeep
+mysql/backups/
+*.log
+mysql/local-data/
+mysql/local-admin.json
+mysql/local-admin.json.tmp
+mysql/local-my.ini
+mysql/local-mysql.log
+mysql/local-mysql.pid

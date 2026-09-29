@@ -1,0 +1,104 @@
+﻿const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { DatabaseSync } = require("node:sqlite");
+const { DATA_DIR, DB_PATH, DEFAULT_USER_ID } = require("../config/appConfig");
+const contractMapper = require("../mapper/contractMapper");
+const stateRevisionMapper = require("../mapper/stateRevisionMapper");
+
+async function initContractData() {
+  await contractMapper.migrateLegacyOwners(DEFAULT_USER_ID);
+  await seedDatabase();
+}
+
+async function readState(userId) {
+  const state = await contractMapper.readState(userId);
+  const revision = await stateRevisionMapper.getRevision(userId);
+  return { ...state, revision };
+}
+
+async function writeState(raw, userId) {
+  return contractMapper.writeState(raw, userId);
+}
+
+async function createUserDatabaseExport(user) {
+  const exportPath = path.join(DATA_DIR, `contract-manager-${user.username}-${Date.now()}.sqlite`);
+  const exportDb = new DatabaseSync(exportPath);
+  exportDb.exec(`
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE contracts (
+      id TEXT PRIMARY KEY,
+      no TEXT NOT NULL,
+      company TEXT NOT NULL,
+      project TEXT NOT NULL,
+      signed_date TEXT,
+      amount REAL NOT NULL DEFAULT 0,
+      pay_by_ratio INTEGER NOT NULL DEFAULT 1,
+      total_installments INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE payments (
+      id TEXT PRIMARY KEY,
+      contract_id TEXT NOT NULL,
+      installment_no INTEGER NOT NULL,
+      type TEXT,
+      ratio TEXT,
+      amount REAL NOT NULL DEFAULT 0,
+      paid INTEGER NOT NULL DEFAULT 0,
+      due_date TEXT,
+      paid_date TEXT,
+      collection_recorded INTEGER NOT NULL DEFAULT 0,
+      note TEXT,
+      FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
+    );
+  `);
+
+  const state = await readState(user.id);
+  const insertContract = exportDb.prepare(`
+    INSERT INTO contracts (id, no, company, project, signed_date, amount, pay_by_ratio, total_installments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertPayment = exportDb.prepare(`
+    INSERT INTO payments (id, contract_id, installment_no, type, ratio, amount, paid, due_date, paid_date, collection_recorded, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  for (const contract of state.contracts) {
+    insertContract.run(
+      contract.id, contract.no, contract.company, contract.project, contract.signedDate,
+      contract.amount, contract.payByRatio ? 1 : 0, contract.totalInstallments
+    );
+  }
+  for (const payment of state.payments) {
+    insertPayment.run(
+      payment.id, payment.contractId, payment.installmentNo, payment.type, payment.ratio,
+      payment.amount, payment.paid ? 1 : 0, payment.dueDate, payment.paidDate,
+      payment.collectionRecorded ? 1 : 0, payment.note
+    );
+  }
+  exportDb.close();
+
+  return {
+    filename: `contract-manager-${user.username}-${new Date().toISOString().slice(0, 10)}.sqlite`,
+    path: exportPath,
+  };
+}
+
+async function seedDatabase() {
+  if ((await contractMapper.countContracts()) > 0) return;
+  const imported = loadImportedData();
+  if (imported.contracts.length) await contractMapper.writeState(imported, DEFAULT_USER_ID);
+}
+
+function loadImportedData() {
+  const file = path.join(__dirname, "../import-data.js");
+  if (!fs.existsSync(file)) return { contracts: [], payments: [] };
+  const sandbox = { window: {} };
+  vm.runInNewContext(fs.readFileSync(file, "utf8"), sandbox, { filename: "import-data.js" });
+  const imported = sandbox.window.__CONTRACT_IMPORT__ || {};
+  return {
+    contracts: Array.isArray(imported.contracts) ? imported.contracts : [],
+    payments: Array.isArray(imported.payments) ? imported.payments : [],
+  };
+}
+
+module.exports = { createUserDatabaseExport, initContractData, readState, writeState };

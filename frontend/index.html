@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>个人合同管理</title>
+    <link rel="stylesheet" href="./styles.css?v=20260831-profile-years-2" />
+  </head>
+  <body>
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">¥</div>
+        <div class="brand-copy">
+          <strong>合同回款</strong>
+          <span>管理工作台</span>
+        </div>
+      </div>
+
+      <span class="nav-section-label">业务管理</span>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active" data-view="dashboard" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" /></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-item" data-view="entry" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v5h5M9.5 13h6M12.5 10v6" /></svg>
+          <span>合同录入</span>
+        </button>
+        <button class="nav-item" data-view="collection" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8.5 12.5 2.3 2.3 4.8-5.3M12 3v2M12 19v2" /></svg>
+          <span>回款录入</span>
+        </button>
+        <button class="nav-item" data-view="contracts" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h6l1.5 2H20V19H4z" /><path d="M4 9h16" /></svg>
+          <span>合同列表</span>
+        </button>
+        <button class="nav-item admin-only" data-view="adminUsers" type="button" hidden>
+          <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="9" r="3" /><circle cx="17" cy="10" r="2" /><path d="M3.5 19c.5-3.1 2.3-4.8 5.5-4.8s5 1.7 5.5 4.8M14.5 15.2c2.9-.4 4.8.9 5.5 3.8" /></svg>
+          <span>用户管理</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-note">
+        <span class="sidebar-note-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 2.6 8.2 7 10 4.4-1.8 7-5.5 7-10V6z" /><path d="m9 12 2 2 4-4" /></svg>
+        </span>
+        <span><strong>专属数据空间</strong><small>不同账号数据相互隔离</small></span>
+      </div>
+    </aside>
+
+    <main class="app">
+      <header class="topbar">
+        <div class="topbar-title">
+          <p class="eyebrow" id="pageEyebrow">回款工作台</p>
+          <h1 id="pageTitle">总览</h1>
+          <p class="page-description" id="pageDescription">集中查看合同规模、回款进度与近期应收。</p>
+        </div>
+        <div class="topbar-actions"></div>
+      </header>
+
+      <section class="view active" id="dashboardView">
+        <div class="metric-row">
+          <div class="metric-grid">
+            <button class="metric metric-button metric-total" data-dashboard-detail="total" type="button">
+              <span class="metric-top"><span class="metric-label">合同总金额</span><span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z" /><path d="M15 3v4h4M9 12h6M9 16h6" /></svg></span></span>
+              <strong id="metricTotal">¥0</strong>
+              <span class="metric-foot"><span>全部合同规模</span><i>查看明细</i></span>
+            </button>
+            <div class="metric-year-card">
+              <button class="metric metric-button paid metric-annual" data-dashboard-detail="annualPaid" type="button">
+                <span class="metric-top"><span class="metric-label">年度回款金额</span></span>
+                <strong id="metricAnnualPaid">¥0</strong>
+                <span class="metric-foot"><span id="metricAnnualPeriod">本年度累计到账</span><i>查看明细</i></span>
+              </button>
+              <label class="year-picker metric-year-picker" aria-label="年度回款年份">
+                <select id="annualYearFilter"></select>
+              </label>
+            </div>
+            <button class="metric metric-button pending metric-pending" data-dashboard-detail="pending" type="button">
+              <span class="metric-top"><span class="metric-label">总计待回款金额</span><span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg></span></span>
+              <strong id="metricPending">¥0</strong>
+              <span class="metric-foot"><span>尚未到账余额</span><i>查看明细</i></span>
+            </button>
+            <button class="metric metric-button paid metric-paid" data-dashboard-detail="paid" type="button">
+              <span class="metric-top"><span class="metric-label">总计已回款金额</span><span class="metric-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></svg></span></span>
+              <strong id="metricPaid">¥0</strong>
+              <span class="metric-foot"><span>历史累计到账</span><i>查看明细</i></span>
+            </button>
+          </div>
+        </div>
+
+        <section class="panel progress-panel">
+          <div class="panel-head progress-head">
+            <div class="panel-title-group">
+              <span class="section-kicker">回款表现</span>
+              <h2>整体回款进度</h2>
+            </div>
+            <div class="rate-summary"><strong id="collectionRate">0%</strong><span>已完成</span></div>
+          </div>
+          <div class="progress-track"><div id="collectionBar" class="progress-fill"></div></div>
+          <div class="progress-scale"><span>累计已回款</span><span>合同总金额</span></div>
+          <div class="split-stats">
+            <button class="split-stat-button" data-dashboard-detail="overdue" type="button"><span class="split-stat-copy"><small>逾期未收</small><strong id="metricOverdue">¥0</strong></span><i>↗</i></button>
+            <button class="split-stat-button" id="upcomingDetailBtn" type="button"><span class="split-stat-copy"><small>未来 30 天应收</small><strong id="metricUpcoming">¥0</strong></span><i>↗</i></button>
+            <button class="split-stat-button" data-dashboard-detail="monthReceivable" type="button"><span class="split-stat-copy"><small>本月应收</small><strong id="metricMonthReceivable">¥0</strong></span><i>↗</i></button>
+            <button class="split-stat-button" data-dashboard-detail="contracts" type="button"><span class="split-stat-copy"><small>合同数量</small><strong id="metricContracts">0</strong></span><i>↗</i></button>
+          </div>
+        </section>
+
+        <div class="dashboard-visual-grid">
+          <section class="panel chart-panel monthly-panel">
+            <div class="panel-head">
+              <h2>每月回款金额</h2>
+              <label class="year-picker" aria-label="每月回款年份"><select id="monthlyYearFilter"></select></label>
+            </div>
+            <div id="monthlyChart" class="chart-box monthly-chart"></div>
+          </section>
+
+          <section class="panel chart-panel company-detail-panel">
+            <div class="panel-head">
+              <h2>各公司明细</h2>
+              <div class="chart-legend">
+                <span><i class="legend-paid"></i>已回款总额</span>
+                <span><i class="legend-pending"></i>待回款总额</span>
+                <span><i class="legend-total"></i>合同总价</span>
+              </div>
+            </div>
+            <div id="companyBarChart" class="chart-box company-bars"></div>
+          </section>
+
+          <section class="panel chart-panel pie-panel">
+            <div class="panel-head"><h2>合作客户总计</h2></div>
+            <div id="companyPieChart" class="chart-box pie-chart"></div>
+          </section>
+
+          <section class="panel rank-panel">
+            <div class="panel-head"><h2>公司已回款排行</h2></div>
+            <div class="rank-list" id="companyRank"></div>
+          </section>
+        </div>
+
+        <section class="panel table-panel">
+          <div class="panel-head">
+            <h2>待回款提醒</h2>
+            <span class="form-hint">按预计回款时间排序，逾期项标红</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="filter-head" data-reminder-filter="contractNo" type="button" aria-haspopup="listbox" aria-expanded="false"><span>合同编号</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th><button class="filter-head" data-reminder-filter="company" type="button" aria-haspopup="listbox" aria-expanded="false"><span>公司名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th><button class="filter-head" data-reminder-filter="project" type="button" aria-haspopup="listbox" aria-expanded="false"><span>项目名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th><button class="filter-head" data-reminder-filter="type" type="button" aria-haspopup="listbox" aria-expanded="false"><span>款项类型</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th><button class="filter-head" data-reminder-filter="dueMonth" type="button" aria-haspopup="listbox" aria-expanded="false"><span>预计回款时间</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th><span class="filter-head disabled-filter">款项金额</span></th>
+                  <th><span class="filter-head disabled-filter">状态</span></th>
+                </tr>
+              </thead>
+              <tbody id="reminderRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="entryView">
+        <form class="panel entry-panel" id="contractForm">
+          <div class="panel-head">
+            <div>
+              <h2 id="entryTitle">新增合同</h2>
+              <span class="form-hint">合同主体信息</span>
+            </div>
+          </div>
+          <input type="hidden" id="contractId" />
+          <div class="form-grid">
+            <label>合同编号（可选）<input id="contractNo" placeholder="留空自动生成 SHJYYYYMMDD-001" /></label>
+            <label>公司名称<input id="companyName" required placeholder="请输入公司名称" /></label>
+            <label>项目名称<input id="projectName" required placeholder="请输入项目名称" /></label>
+            <label>合同签订时间<input id="signedDate" type="date" required /></label>
+            <label>合同总金额<input id="contractAmount" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+            <label>
+              是否按照比例支付
+              <select id="payByRatio">
+                <option value="true">是</option>
+                <option value="false">否</option>
+              </select>
+            </label>
+            <label>总计笔数<input id="totalInstallments" type="number" min="1" step="1" required placeholder="例如 3" /></label>
+          </div>
+
+          <div class="subtable-head">
+            <div>
+              <h2>款项计划</h2>
+              <p>按合同约定拆分每一笔应收款。</p>
+            </div>
+            <button class="ghost" id="addPaymentRowBtn" type="button">新增款项</button>
+          </div>
+
+          <div class="payment-editor">
+            <div class="payment-head">
+              <span>款项类型</span>
+              <span class="ratio-column">款项比例</span>
+              <span>款项金额</span>
+              <span>是否已回款</span>
+              <span>预计回款时间</span>
+              <span>备注</span>
+              <span>操作</span>
+            </div>
+            <div id="paymentEditorRows"></div>
+          </div>
+
+          <div class="form-summary">
+            <span>比例合计：<strong id="paymentTotal">¥0</strong></span>
+            <span>合同差额：<strong id="paymentDiff">¥0</strong></span>
+          </div>
+
+          <div class="dialog-actions">
+            <button class="ghost" id="resetFormBtn" type="button">重置</button>
+            <button class="primary" id="saveContractBtn" type="button">保存合同</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="view" id="collectionView">
+        <form class="panel collection-panel" id="collectionForm">
+          <div class="panel-head">
+            <div>
+              <h2>回款录入</h2>
+              <span class="form-hint">确认回款款项</span>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label>公司名称<select id="collectionCompany" required></select></label>
+            <label>对应笔数<select id="collectionPayment" required></select></label>
+            <label>本次到账金额<input id="collectionAmount" type="number" min="0" step="0.01" required placeholder="本次实际到账金额" /></label>
+            <label>回款时间<input id="collectionDate" type="text" required placeholder="请选择时间" /></label>
+          </div>
+          <div class="collection-detail" id="collectionDetail">请选择公司和对应笔数</div>
+          <div class="dialog-actions">
+            <button class="primary" id="saveCollectionBtn" type="button">保存回款</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="view" id="contractsView">
+        <section class="panel table-panel">
+          <div class="panel-head">
+            <div>
+              <h2>合同列表</h2>
+              <span class="form-hint">按公司、状态和支付方式筛选</span>
+            </div>
+            <button class="primary" id="listNewContractBtn" type="button">新增合同</button>
+          </div>
+          <div class="toolbar contracts-toolbar">
+            <input id="contractSearch" type="search" placeholder="搜索合同编号、公司、项目" />
+            <select id="contractCompanyFilter">
+              <option value="">全部公司</option>
+            </select>
+            <select id="contractStatusFilter">
+              <option value="">全部状态</option>
+              <option value="paid">已结清</option>
+              <option value="pending">待回款</option>
+              <option value="overdue">有逾期</option>
+            </select>
+            <select id="contractPayModeFilter">
+              <option value="">全部支付方式</option>
+              <option value="ratio">按比例支付</option>
+              <option value="amount">按金额支付</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th><button class="sort-head" data-contract-sort="no" type="button">合同编号<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="company" type="button">公司名称<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="project" type="button">项目名称<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="signedDate" type="button">签订时间<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="amount" type="button">合同总金额<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="payMode" type="button">支付方式<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="installments" type="button">总计笔数<i></i></button></th>
+                  <th><button class="sort-head" data-contract-sort="rate" type="button">回款进度<i></i></button></th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="contractRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="detailView">
+        <section class="panel detail-panel">
+          <div class="panel-head">
+            <h2>合同详情</h2>
+            <div class="row-actions">
+              <button id="detailEditBtn" type="button">编辑合同</button>
+              <button id="detailBackBtn" type="button">返回列表</button>
+            </div>
+          </div>
+          <div class="detail-grid" id="contractDetailFields"></div>
+        </section>
+
+        <section class="panel table-panel detail-table">
+          <div class="panel-head">
+            <h2>回款明细</h2>
+            <span class="form-hint" id="detailPaymentSummary"></span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>第几笔</th>
+                  <th>款项类型</th>
+                  <th>款项比例</th>
+                  <th>款项金额</th>
+                  <th>已收金额</th>
+                  <th>预计回款时间</th>
+                  <th>实际回款时间</th>
+                  <th>备注</th>
+                  <th>状态</th>
+                </tr>
+              </thead>
+              <tbody id="detailPaymentRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="profileView">
+        <section class="panel profile-hero">
+          <div class="profile-avatar-large" id="profileAvatar" aria-hidden="true">用</div>
+          <div>
+            <span class="section-kicker">个人账号</span>
+            <h2 id="profileHeroName">个人资料设置</h2>
+            <p>维护姓名、登录邮箱和密码。账号用于识别数据归属，不能在这里修改。</p>
+          </div>
+        </section>
+
+        <div class="profile-grid">
+          <section class="panel profile-card profile-basic-card">
+            <div class="panel-head">
+              <div><h2>基本资料</h2><span class="form-hint">姓名会显示在页面右上角</span></div>
+            </div>
+            <form id="profileForm" class="profile-form">
+              <label>账号<input id="profileUsername" autocomplete="username" readonly /></label>
+              <label>姓名<input id="profileDisplayName" maxlength="100" autocomplete="name" required /></label>
+              <div class="profile-actions"><button class="primary" id="saveProfileBtn" type="submit">保存资料</button></div>
+            </form>
+          </section>
+
+          <section class="panel profile-card">
+            <div class="panel-head">
+              <div><h2>修改邮箱</h2><span class="form-hint">验证码将发送到新邮箱，10 分钟内有效</span></div>
+            </div>
+            <form id="profileEmailForm" class="profile-form">
+              <label>当前邮箱<input id="profileCurrentEmail" type="email" readonly /></label>
+              <label>新邮箱<input id="profileNewEmail" type="email" autocomplete="email" required /></label>
+              <label>邮箱验证码
+                <span class="profile-code-row">
+                  <input id="profileEmailCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" required />
+                  <button class="ghost" id="sendProfileEmailCodeBtn" type="button">发送验证码</button>
+                </span>
+              </label>
+              <div class="profile-actions"><button class="primary" id="saveProfileEmailBtn" type="submit">确认修改邮箱</button></div>
+            </form>
+          </section>
+
+          <section class="panel profile-card">
+            <div class="panel-head">
+              <div><h2>修改密码</h2><span class="form-hint">修改成功后会退出登录，请使用新密码重新登录</span></div>
+            </div>
+            <form id="profilePasswordForm" class="profile-form">
+              <label>当前密码<input id="profileCurrentPassword" type="password" autocomplete="current-password" required /></label>
+              <label>新密码<input id="profileNewPassword" type="password" minlength="6" maxlength="64" autocomplete="new-password" required /></label>
+              <label>确认新密码<input id="profileConfirmPassword" type="password" minlength="6" maxlength="64" autocomplete="new-password" required /></label>
+              <div class="profile-actions"><button class="primary" id="saveProfilePasswordBtn" type="submit">修改密码</button></div>
+            </form>
+          </section>
+        </div>
+      </section>
+
+      <section class="view" id="adminUsersView">
+        <section class="panel table-panel admin-users-panel">
+          <div class="panel-head">
+            <div>
+              <h2>用户管理</h2>
+              <span class="form-hint">查看注册账号，发送邮箱验证码后可修改用户密码</span>
+            </div>
+            <button class="ghost" id="refreshAdminUsersBtn" type="button">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="admin-users-table">
+              <thead>
+                <tr>
+                  <th>账号</th>
+                  <th>花名</th>
+                  <th>邮箱</th>
+                  <th>注册时间</th>
+                  <th>修改密码</th>
+                </tr>
+              </thead>
+              <tbody id="adminUserRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <dialog id="upcomingDialog">
+      <div class="dialog-card upcoming-dialog-card">
+        <div class="dialog-head">
+          <h2 id="dashboardDetailTitle">未来 30 天应收明细</h2>
+          <button class="icon-btn" id="closeUpcomingDialog" type="button" aria-label="关闭">×</button>
+        </div>
+        <div class="dialog-toolbar">
+          <input id="dashboardDetailSearch" type="search" placeholder="筛选合同编号、公司、项目、款项类型" />
+          <select id="dashboardDetailPageSize">
+            <option value="10">每页 10 条</option>
+            <option value="20">每页 20 条</option>
+            <option value="50">每页 50 条</option>
+          </select>
+          <div class="dialog-pager">
+            <button class="ghost" id="dashboardDetailPrev" type="button">上一页</button>
+            <span id="dashboardDetailPageInfo">第 1 / 1 页</span>
+            <button class="ghost" id="dashboardDetailNext" type="button">下一页</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr id="dashboardDetailHead">
+                <th>合同编号</th>
+                <th>公司名称</th>
+                <th>项目名称</th>
+                <th>款项类型</th>
+                <th>预计回款时间</th>
+                <th>款项金额</th>
+              </tr>
+            </thead>
+            <tbody id="dashboardDetailRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </dialog>
+
+    <script src="./vendor/anime.umd.min.js?v=4.4.1"></script>
+    <script src="./app.js?v=20260831-profile-years-2"></script>
+    <script src="./anime-motion.js?v=20260831-profile-years-2"></script>
+  </body>
+</html>
+

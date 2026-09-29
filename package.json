@@ -1,0 +1,27 @@
+{
+  "name": "contract-payment-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contract payment manager backed by MySQL with a one-to-one SQLite data migration",
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "start": "node scripts/dev.js",
+    "start:backend": "node backend/server.js",
+    "start:frontend": "node frontend/server.js",
+    "check": "node --check backend/server.js && node --check backend/mapper/contractMapper.js && node --check frontend/server.js && node --check scripts/dev.js && node --check scripts/migrate-sqlite-to-mysql.js && node --check scripts/local-mysql.js && node scripts/check-contract-list-layout.js",
+    "mysql:schema": "node scripts/apply-mysql-schema.js",
+    "migrate:mysql": "node scripts/migrate-sqlite-to-mysql.js",
+    "backup:mysql": "node scripts/backup-mysql.js",
+    "mysql:local:init": "node scripts/local-mysql.js init",
+    "mysql:local:start": "node scripts/local-mysql.js start",
+    "mysql:local:stop": "node scripts/local-mysql.js stop",
+    "mysql:local:status": "node scripts/local-mysql.js status"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {
+    "animejs": "^4.4.1",
+    "mysql2": "^3.24.2"
+  }
+}
