@@ -4,7 +4,7 @@
 set -Eeuo pipefail
 umask 077
 
-readonly APP_BASE="/root/work/contract-mysql"
+readonly APP_BASE="/root/tools/contract"
 readonly RELEASES="$APP_BASE/.releases"
 readonly CURRENT="$APP_BASE/current"
 readonly SERVICE="contract-mysql.service"
@@ -105,7 +105,7 @@ if [[ ! -L "$CURRENT" ]]; then
   install -d -m 0755 /etc/systemd/system/contract-mysql.service.d
   cat > /etc/systemd/system/contract-mysql.service.d/20-auto-deploy.conf <<'UNIT'
 [Service]
-WorkingDirectory=/root/work/contract-mysql/current
+WorkingDirectory=/root/tools/contract/current
 UNIT
   chmod 0644 /etc/systemd/system/contract-mysql.service.d/20-auto-deploy.conf
   systemctl daemon-reload
@@ -172,3 +172,4 @@ mapfile -t sha_releases < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -pr
 for old_sha in "${sha_releases[@]:5}"; do
   rm -rf -- "$RELEASES/$old_sha"
 done
+
