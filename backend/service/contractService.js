@@ -50,6 +50,16 @@ async function createUserDatabaseExport(user) {
       note TEXT,
       FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
     );
+    CREATE TABLE payment_collections (
+      id TEXT PRIMARY KEY,
+      payment_id TEXT NOT NULL,
+      contract_id TEXT NOT NULL,
+      amount REAL NOT NULL DEFAULT 0,
+      received_date TEXT,
+      note TEXT,
+      FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE CASCADE,
+      FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
+    );
   `);
 
   const state = await readState(user.id);
@@ -60,6 +70,10 @@ async function createUserDatabaseExport(user) {
   const insertPayment = exportDb.prepare(`
     INSERT INTO payments (id, contract_id, installment_no, type, ratio, amount, paid, due_date, paid_date, collection_recorded, note)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const insertCollection = exportDb.prepare(`
+    INSERT INTO payment_collections (id, payment_id, contract_id, amount, received_date, note)
+    VALUES (?, ?, ?, ?, ?, ?)
   `);
 
   for (const contract of state.contracts) {
@@ -74,6 +88,16 @@ async function createUserDatabaseExport(user) {
       payment.amount, payment.paid ? 1 : 0, payment.dueDate, payment.paidDate,
       payment.collectionRecorded ? 1 : 0, payment.note
     );
+    for (const collection of payment.collections || []) {
+      insertCollection.run(
+        collection.id,
+        payment.id,
+        payment.contractId,
+        collection.amount,
+        collection.receivedDate,
+        collection.note || ""
+      );
+    }
   }
   exportDb.close();
 
@@ -86,7 +110,7 @@ async function createUserDatabaseExport(user) {
 async function seedDatabase() {
   if ((await contractMapper.countContracts()) > 0) return;
   const imported = loadImportedData();
-  if (imported.contracts.length) await contractMapper.writeState(imported, DEFAULT_USER_ID);
+  if (imported.contracts.length) await contractMapper.writeState({ ...imported, revision: 0 }, DEFAULT_USER_ID);
 }
 
 function loadImportedData() {

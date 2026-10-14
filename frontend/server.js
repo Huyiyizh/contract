@@ -1,8 +1,12 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
+const { loadEnv } = require("../backend/config/env");
+
+loadEnv(path.resolve(__dirname, ".."));
 
 const PORT = Number(process.env.FRONTEND_PORT || process.env.PORT || 5173);
+const BIND_HOST = process.env.FRONTEND_BIND_HOST || "0.0.0.0";
 const API_BASE = process.env.CONTRACT_API_BASE ?? "";
 const API_TARGET = process.env.CONTRACT_API_TARGET || "http://127.0.0.1:3001";
 const ROOT = __dirname;
@@ -14,10 +18,17 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const cleanPath = decodeURIComponent(url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, ""));
+  let cleanPath;
+  try {
+    cleanPath = decodeURIComponent(url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, ""));
+  } catch {
+    sendText(res, "Bad request", 400);
+    return;
+  }
   const filePath = path.normalize(path.join(ROOT, cleanPath));
+  const relativePath = path.relative(ROOT, filePath);
 
-  if (!filePath.startsWith(ROOT)) {
+  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) {
     sendText(res, "Forbidden", 403);
     return;
   }
@@ -43,8 +54,8 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, () => {
-  console.log(`Frontend server: http://127.0.0.1:${PORT}`);
+server.listen(PORT, BIND_HOST, () => {
+  console.log(`Frontend server: http://${BIND_HOST}:${PORT}`);
 });
 
 function sendText(res, text, status = 200) {
@@ -93,7 +104,7 @@ function proxyApi(req, res, url) {
   );
 
   proxyReq.on("error", () => {
-    sendText(res, "API proxy error", 502);
+    if (!res.headersSent) sendText(res, "API proxy error", 502);
   });
 
   req.pipe(proxyReq);

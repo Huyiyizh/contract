@@ -1,11 +1,12 @@
 ﻿const database = require("../config/database");
 
-async function findByUsername(username) {
+async function findByUsername(username, includeInactive = false) {
+  const statusClause = includeInactive ? "" : " AND status = 1";
   return database.queryOne(
     `SELECT id, username, display_name AS displayName, flower_name AS flowerName, email,
-            password_salt AS passwordSalt, password_hash AS passwordHash, role
+            password_salt AS passwordSalt, password_hash AS passwordHash, role, status
      FROM users
-     WHERE username = ? AND deleted_at IS NULL`,
+     WHERE username = ? AND deleted_at IS NULL${statusClause}`,
     [username]
   );
 }
@@ -34,7 +35,7 @@ async function updateProfile(username, values) {
 
 async function touchLastLogin(id) {
   if (!database.isMysql) return;
-  await database.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP(3) WHERE id = ?", [id]);
+  await database.execute("UPDATE users SET last_login_at = UTC_TIMESTAMP(3) WHERE id = ?", [id]);
 }
 
 async function listRegisteredUsers() {
@@ -42,14 +43,14 @@ async function listRegisteredUsers() {
   return database.queryAll(
     `SELECT id, username, display_name AS displayName, flower_name AS flowerName, email, created_at AS createdAt
      FROM users
-     WHERE username <> 'admin' AND deleted_at IS NULL
+      WHERE username <> 'admin' AND role NOT IN ('admin', 'root') AND deleted_at IS NULL AND status = 1
      ORDER BY ${orderExpression} DESC, username ASC`
   );
 }
 
 async function deleteByUsername(username) {
-  const user = await findByUsername(username);
-  if (!user || username === "admin") return false;
+  const user = await findByUsername(username, true);
+  if (!user || user.role === "admin" || user.role === "root") return false;
 
   await database.withTransaction(async (tx) => {
     await tx.run("DELETE FROM contracts WHERE user_id = ?", [user.id]);

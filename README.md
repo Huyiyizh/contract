@@ -14,6 +14,8 @@ MySQL 业务表按现有 SQLite 数据库一对一映射：
 
 SQLite 文件 `data/contract-manager.sqlite` 只作为迁移来源和原始备份；应用运行时使用 MySQL。
 
+生产环境必须设置 `ADMIN_INITIAL_PASSWORD` 和 `DEFAULT_USER_PASSWORD`，且每个密码至少 12 个字符；不能使用示例值或 `123456`。应用账号必须是最小权限 MySQL 用户，禁止使用 `root`。
+
 ## 首次初始化
 
 要求：Node.js 22.5+、MySQL 8（本机已安装 `mysqld.exe`）。
@@ -57,3 +59,9 @@ npm run start:frontend
 ```
 
 前端同源 API 地址为 `http://127.0.0.1:5174/api`，后端直连为 `http://127.0.0.1:3002/api`。
+
+安全回归测试：
+
+```powershell
+npm test
+```

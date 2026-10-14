@@ -2,26 +2,40 @@ const { DEFAULT_USERS } = require("../config/appConfig");
 const database = require("../config/database");
 const sessionMapper = require("../mapper/sessionMapper");
 const userMapper = require("../mapper/userMapper");
-const { cryptoId, hashPassword, randomHex } = require("../utils/cryptoUtil");
+const { cryptoId, hashPassword, randomHex, verifyPassword } = require("../utils/cryptoUtil");
 const emailCodeService = require("./emailCodeService");
 const permissionService = require("./permissionService");
+const { checkRateLimit, hashRateLimitKey } = require("../utils/rateLimiter");
 
 const sessions = new Map();
 
 async function initDefaultUsers() {
   for (const user of DEFAULT_USERS) {
-    const existing = await userMapper.findByUsername(user.username);
+    const existing = await userMapper.findByUsername(user.username, true);
     if (existing) continue;
+    if (!isConfiguredInitialPassword(user.password)) {
+      throw new Error(`${user.passwordEnv} must be configured before creating the default ${user.username} account.`);
+    }
     const passwordSalt = randomHex(16);
     await userMapper.insertUser({ id: user.id, username: user.username, displayName: user.displayName, flowerName: user.flowerName, email: user.email, role: user.role, passwordSalt, passwordHash: hashPassword(user.password, passwordSalt) });
   }
 }
 
-async function login(credentials) {
+async function login(credentials, context = {}) {
   const username = String(credentials.username || "").trim();
   const password = String(credentials.password || "");
-  const user = await userMapper.findByUsername(username);
-  if (!user || hashPassword(password, user.passwordSalt) !== user.passwordHash) return { status: 401, body: { error: "Invalid username or password" } };
+  const limited = rateLimitLogin(context.ip, username);
+  if (limited) return limited;
+  const user = await userMapper.findByUsername(username, true);
+  if (!user || user.status !== 1) return { status: 401, body: { error: "Invalid username or password" } };
+  const passwordCheck = verifyPassword(password, user.passwordSalt, user.passwordHash);
+  if (!passwordCheck.valid) return { status: 401, body: { error: "Invalid username or password" } };
+  if (passwordCheck.needsUpgrade && password === "123456") {
+    return { status: 403, body: { error: "Default password is disabled; reset it using the registered email" } };
+  }
+  if (passwordCheck.needsUpgrade) {
+    await userMapper.updatePassword(user.username, user.passwordSalt, hashPassword(password, user.passwordSalt));
+  }
   await userMapper.touchLastLogin(user.id);
   return createLoginResult(publicUser(user));
 }
@@ -37,7 +51,7 @@ async function registerUser(raw) {
   if (!flowerName) return { status: 400, body: { error: "Flower name is required" } };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 400, body: { error: "Email is invalid" } };
   if (!(await emailCodeService.verifyCode({ username, email, code: raw.code }, "register"))) return { status: 400, body: { error: "Invalid email code" } };
-  if (await userMapper.findByUsername(username)) return { status: 409, body: { error: "Username already exists" } };
+  if (await userMapper.findByUsername(username, true)) return { status: 409, body: { error: "Username already exists" } };
   const passwordSalt = randomHex(16);
   const user = { id: cryptoId(), username, displayName, flowerName, email };
   await userMapper.insertUser({ ...user, passwordSalt, passwordHash: hashPassword(password, passwordSalt) });
@@ -49,7 +63,7 @@ async function resetPassword(raw) {
   const email = emailCodeService.cleanEmail(raw.email);
   const password = String(raw.password || "");
   const validation = validateCredentials(username, password);
-  const user = await userMapper.findByUsername(username);
+  const user = await userMapper.findByUsername(username, true);
   if (validation) return { status: 400, body: { error: validation } };
   if (!user) return { status: 404, body: { error: "User not found" } };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 400, body: { error: "Email is invalid" } };
@@ -89,7 +103,16 @@ function publicUser(user) {
 
 function userWithPermissions(user) {
   const permissions = permissionService.getPermissions(user);
-  return { id: user.id, username: user.username, displayName: user.displayName, flowerName: user.flowerName || "", email: user.email || "", isAdmin: permissions.manageUsers, permissions };
+  return {
+    id: user.id,
+    username: user.username,
+    displayName: user.displayName,
+    flowerName: user.flowerName || "",
+    email: user.email || "",
+    role: user.role || "member",
+    isAdmin: permissions.manageUsers,
+    permissions,
+  };
 }
 
 async function createLoginResult(user) {
@@ -108,8 +131,24 @@ function validateCredentials(username, password) {
   return "";
 }
 
+function isConfiguredInitialPassword(password) {
+  const value = String(password || "");
+  return value.length >= 12 && value !== "123456" && !/^replace_with_|^your_/i.test(value);
+}
+
+function rateLimitLogin(ip, username) {
+  const ipLimit = checkRateLimit(`login-ip:${hashRateLimitKey(ip || "unknown")}`, 20, 10 * 60 * 1000);
+  const usernameLimit = checkRateLimit(`login-user:${hashRateLimitKey(username)}`, 10, 10 * 60 * 1000);
+  const limited = ipLimit.allowed ? usernameLimit : ipLimit;
+  if (limited.allowed) return null;
+  return {
+    status: 429,
+    body: { error: "Too many login attempts", retryAfterSeconds: limited.retryAfterSeconds },
+  };
+}
+
 async function clearSessionsForUsername(username) {
-  const user = await userMapper.findByUsername(username);
+  const user = await userMapper.findByUsername(username, true);
   if (user) await sessionMapper.revokeByUserId(user.id);
   for (const [token, sessionUser] of sessions) if (sessionUser.username === username) sessions.delete(token);
 }

@@ -1,7 +1,6 @@
-const { ADMIN_USERNAMES } = require("../config/appConfig");
-
 function getPermissions(user) {
-  const isAdmin = Boolean(user?.username && ADMIN_USERNAMES.has(user.username));
+  const role = String(user?.role || "").trim().toLowerCase();
+  const isAdmin = role === "admin" || role === "root";
   return {
     manageUsers: isAdmin,
     manageOwnContracts: true,

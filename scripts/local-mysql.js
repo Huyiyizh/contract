@@ -161,8 +161,14 @@ async function provision(alreadyInitialized) {
 }
 
 function validateLocalConfig() {
-  if (MYSQL_CONFIG.host !== "127.0.0.1" && MYSQL_CONFIG.host !== "localhost") {
+  if (MYSQL_CONFIG.host !== "127.0.0.1") {
     throw new Error("The local MySQL helper only operates on localhost.");
+  }
+  if (MYSQL_CONFIG.port !== 3388) {
+    throw new Error("The local MySQL helper requires DB_PORT=3388 to avoid touching an existing MySQL service.");
+  }
+  if (MYSQL_CONFIG.user === "root") {
+    throw new Error("The application must use a dedicated MySQL account, not root.");
   }
   if (!Number.isInteger(MYSQL_CONFIG.port) || MYSQL_CONFIG.port < 1024 || MYSQL_CONFIG.port > 65535) {
     throw new Error(`Invalid local MySQL port: ${MYSQL_CONFIG.port}`);

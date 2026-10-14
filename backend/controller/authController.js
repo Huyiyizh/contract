@@ -1,15 +1,15 @@
 ﻿const authService = require("../service/authService");
 const emailCodeService = require("../service/emailCodeService");
-const { readJson, sendJson } = require("../utils/http");
+const { getClientIp, readJson, sendJson } = require("../utils/http");
 
 async function handlePublicAuth(url, req, res) {
   if (url.pathname === "/api/email/code" && req.method === "POST") {
-    const result = await emailCodeService.sendCode(await readJson(req));
+    const result = await emailCodeService.sendCode(await readJson(req), { ip: getClientIp(req) });
     sendJson(res, result.body, result.status);
     return true;
   }
   if (url.pathname === "/api/login" && req.method === "POST") {
-    const result = await authService.login(await readJson(req));
+    const result = await authService.login(await readJson(req), { ip: getClientIp(req) });
     sendJson(res, result.body, result.status);
     return true;
   }

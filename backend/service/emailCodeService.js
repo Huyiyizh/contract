@@ -2,6 +2,8 @@ const emailCodeMapper = require("../mapper/emailCodeMapper");
 const userMapper = require("../mapper/userMapper");
 const { cryptoId } = require("../utils/cryptoUtil");
 const { sendEmail } = require("./mailService");
+const { randomInt } = require("node:crypto");
+const { checkRateLimit, hashRateLimitKey } = require("../utils/rateLimiter");
 
 const PURPOSES = new Set(["register", "reset", "admin-reset", "profile-email"]);
 const STANDARD_SEND_PURPOSES = new Set(["register", "reset", "admin-reset"]);
@@ -18,7 +20,7 @@ function isEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
-async function sendCode(raw) {
+async function sendCode(raw, context = {}) {
   const username = cleanUsername(raw.username);
   const email = cleanEmail(raw.email);
   const purpose = String(raw.purpose || "register").trim();
@@ -27,8 +29,10 @@ async function sendCode(raw) {
   if (validation || !STANDARD_SEND_PURPOSES.has(purpose)) {
     return { status: 400, body: { error: validation || "Invalid purpose" } };
   }
+  const limited = rateLimitEmail(context.ip, username, email, purpose);
+  if (limited) return limited;
 
-  const user = await userMapper.findByUsername(username);
+  const user = await userMapper.findByUsername(username, purpose === "register");
   if (purpose === "register" && user) {
     return { status: 409, body: { error: "Username already exists" } };
   }
@@ -40,12 +44,14 @@ async function sendCode(raw) {
   return issueCode({ username, email, purpose });
 }
 
-async function sendEmailChangeCode(raw) {
+async function sendEmailChangeCode(raw, context = {}) {
   const username = cleanUsername(raw.username);
   const email = cleanEmail(raw.email);
   const purpose = "profile-email";
   const validation = validateBase(username, email, purpose);
   if (validation) return { status: 400, body: { error: validation } };
+  const limited = rateLimitEmail(context.ip, username, email, purpose);
+  if (limited) return limited;
   if (!(await userMapper.findByUsername(username))) {
     return { status: 404, body: { error: "User not found" } };
   }
@@ -54,7 +60,7 @@ async function sendEmailChangeCode(raw) {
 
 async function issueCode({ username, email, purpose }) {
   await emailCodeMapper.deleteExpired();
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const code = String(randomInt(100000, 1_000_000));
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
   await emailCodeMapper.insertCode({ id: cryptoId(), username, email, purpose, code, expiresAt });
   await sendEmail({
@@ -74,11 +80,29 @@ async function verifyCode(raw, expectedPurpose) {
 
   if (validateBase(username, email, purpose) || !/^\d{6}$/.test(code)) return false;
 
-  const record = await emailCodeMapper.findActiveCode(username, email, purpose, code);
-  if (!record || new Date(record.expiresAt).getTime() < Date.now()) return false;
+  const attemptLimit = checkRateLimit(
+    `code-verify:${purpose}:${hashRateLimitKey(`${username}:${email}`)}`,
+    20,
+    10 * 60 * 1000
+  );
+  if (!attemptLimit.allowed) return false;
 
-  await emailCodeMapper.markUsed(record.id);
-  return true;
+  return emailCodeMapper.consumeCode(username, email, purpose, code);
+}
+
+function rateLimitEmail(ip, username, email, purpose) {
+  const ipLimit = checkRateLimit(`email-ip:${hashRateLimitKey(ip || "unknown")}`, 10, 10 * 60 * 1000);
+  const identityLimit = checkRateLimit(
+    `email-identity:${purpose}:${hashRateLimitKey(`${username}:${email}`)}`,
+    3,
+    10 * 60 * 1000
+  );
+  const limited = ipLimit.allowed ? identityLimit : ipLimit;
+  if (limited.allowed) return null;
+  return {
+    status: 429,
+    body: { error: "Too many verification code requests", retryAfterSeconds: limited.retryAfterSeconds },
+  };
 }
 
 function validateBase(username, email, purpose) {

@@ -15,7 +15,8 @@
     "mysql:local:init": "node scripts/local-mysql.js init",
     "mysql:local:start": "node scripts/local-mysql.js start",
     "mysql:local:stop": "node scripts/local-mysql.js stop",
-    "mysql:local:status": "node scripts/local-mysql.js status"
+    "mysql:local:status": "node scripts/local-mysql.js status",
+    "test": "node --test test/security.test.js"
   },
   "engines": {
     "node": ">=22.5.0"

@@ -1,5 +1,5 @@
 ﻿const http = require("node:http");
-const { DB_DRIVER, FRONTEND_ORIGIN, PORT } = require("./config/appConfig");
+const { BIND_HOST, DB_DRIVER, FRONTEND_ORIGIN, PORT } = require("./config/appConfig");
 const { initializeDatabase, databaseDescription } = require("./config/database");
 const { handleAccount } = require("./controller/accountController");
 const { handlePublicAuth, handleSession } = require("./controller/authController");
@@ -37,6 +37,10 @@ const server = http.createServer(async (req, res) => {
 
     sendJson(res, { error: "Not found" }, 404);
   } catch (error) {
+    if (error && Number.isInteger(error.statusCode)) {
+      sendJson(res, { error: error.message }, error.statusCode);
+      return;
+    }
     console.error(error);
     sendJson(res, { error: "Server error" }, 500);
   }
@@ -55,8 +59,8 @@ async function start() {
   const sessionPruneTimer = setInterval(pruneSessions, 24 * 60 * 60 * 1000);
   if (typeof sessionPruneTimer.unref === "function") sessionPruneTimer.unref();
 
-  server.listen(PORT, () => {
-    console.log(`API server: http://127.0.0.1:${PORT}`);
+  server.listen(PORT, BIND_HOST, () => {
+    console.log(`API server: http://${BIND_HOST}:${PORT}`);
     console.log(`Database driver: ${DB_DRIVER}`);
     console.log(`Database: ${databaseDescription()}`);
     console.log(`Allowed frontend: ${FRONTEND_ORIGIN}`);

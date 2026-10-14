@@ -2,6 +2,7 @@ const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const { DB_PATH } = require("../backend/config/appConfig");
 const { applySchema, connectMySql } = require("./apply-mysql-schema");
+const { ensureMysqlCompatibility } = require("../backend/config/database");
 
 const TABLE_SPECS = [
   spec("users", [
@@ -94,15 +95,15 @@ async function main() {
   try {
     verifySourceShape(source);
     await applySchema(target);
+    await ensureMysqlCompatibility(target);
 
     const existingRows = await countTargetBusinessRows(target);
     if (existingRows > 0 && !force) {
       throw new Error(`Target MySQL already contains ${existingRows} contract/payment rows. Back it up, then use --force only if replacement is intended.`);
     }
-    if (force) await clearTarget(target);
-
     await target.query("START TRANSACTION");
     try {
+      if (force) await clearTarget(target);
       for (const table of TABLE_SPECS) {
         if (!sourceTableExists(source, table.name)) continue;
         await migrateTable(source, target, table);

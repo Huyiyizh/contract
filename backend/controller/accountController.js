@@ -1,5 +1,5 @@
 const accountService = require("../service/accountService");
-const { readJson, sendJson } = require("../utils/http");
+const { getClientIp, readJson, sendJson } = require("../utils/http");
 
 async function handleAccount(url, req, res, user) {
   if (url.pathname === "/api/account/profile" && req.method === "GET") {
@@ -15,7 +15,7 @@ async function handleAccount(url, req, res, user) {
   }
 
   if (url.pathname === "/api/account/email-code" && req.method === "POST") {
-    const result = await accountService.sendEmailChangeCode(user, await readJson(req));
+    const result = await accountService.sendEmailChangeCode(user, await readJson(req), { ip: getClientIp(req) });
     sendJson(res, result.body, result.status);
     return true;
   }

@@ -17,6 +17,8 @@ async function main() {
     ...process.env,
     API_PORT: String(backendPort),
     FRONTEND_PORT: String(frontendPort),
+    API_BIND_HOST: process.env.API_BIND_HOST || process.env.BIND_HOST || "127.0.0.1",
+    FRONTEND_BIND_HOST: process.env.FRONTEND_BIND_HOST || "0.0.0.0",
     FRONTEND_ORIGIN: process.env.FRONTEND_ORIGIN || `http://127.0.0.1:${frontendPort}`,
     CONTRACT_API_BASE: Object.hasOwn(process.env, "CONTRACT_API_BASE")
       ? process.env.CONTRACT_API_BASE

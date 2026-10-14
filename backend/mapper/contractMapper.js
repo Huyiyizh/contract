@@ -103,9 +103,15 @@ async function readState(userId) {
 }
 
 async function writeState(raw, userId) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw validationError("State body must be an object");
+  if (raw.revision === undefined || raw.revision === null) throw validationError("State revision is required");
   const contracts = Array.isArray(raw.contracts) ? raw.contracts : [];
   const payments = Array.isArray(raw.payments) ? raw.payments : [];
   const clientRevision = raw.revision === undefined || raw.revision === null ? null : Number(raw.revision);
+  if (clientRevision !== null && (!Number.isSafeInteger(clientRevision) || clientRevision < 0)) {
+    throw validationError("State revision is invalid");
+  }
+  validateState(contracts, payments);
   return writeDirectState(contracts, payments, userId, clientRevision);
 }
 
@@ -115,6 +121,8 @@ async function writeDirectState(contracts, payments, userId, clientRevision) {
     if (clientRevision !== null && clientRevision !== current) {
       return { conflict: true, revision: current };
     }
+
+    await assertRecordOwnership(tx, contracts, payments, userId);
 
     if (database.isMysql) {
       await tx.run("DELETE FROM contracts WHERE user_id = ?", [userId]);
@@ -172,6 +180,50 @@ async function writeDirectState(contracts, payments, userId, clientRevision) {
     });
     return { revision: next };
   });
+}
+
+async function assertRecordOwnership(tx, contracts, payments, userId) {
+  const contractIds = contracts.map((contract) => String(contract.id));
+  const paymentIds = payments.map((payment) => String(payment.id));
+  const collectionIds = payments.flatMap((payment) =>
+    Array.isArray(payment.collections) ? payment.collections.map((collection) => String(collection.id)) : []
+  );
+
+  if (contractIds.length) {
+    const rows = await tx.all(
+      `SELECT id, user_id FROM contracts WHERE id IN (${contractIds.map(() => "?").join(",")})`,
+      contractIds
+    );
+    if (rows.some((row) => String(row.user_id) !== String(userId))) {
+      throw validationError("One or more contracts do not belong to the current user");
+    }
+  }
+
+  if (paymentIds.length) {
+    const rows = await tx.all(
+      `SELECT p.id, c.user_id
+         FROM payments p
+         INNER JOIN contracts c ON c.id = p.contract_id
+        WHERE p.id IN (${paymentIds.map(() => "?").join(",")})`,
+      paymentIds
+    );
+    if (rows.some((row) => String(row.user_id) !== String(userId))) {
+      throw validationError("One or more payments do not belong to the current user");
+    }
+  }
+
+  if (collectionIds.length) {
+    const rows = await tx.all(
+      `SELECT pc.id, c.user_id
+         FROM payment_collections pc
+         INNER JOIN contracts c ON c.id = pc.contract_id
+        WHERE pc.id IN (${collectionIds.map(() => "?").join(",")})`,
+      collectionIds
+    );
+    if (rows.some((row) => String(row.user_id) !== String(userId))) {
+      throw validationError("One or more collections do not belong to the current user");
+    }
+  }
 }
 
 async function countContracts() {
@@ -236,9 +288,88 @@ function collectionsForPayment(payment, paymentId) {
     .filter((item) => item.amount > 0 && item.receivedDate);
   if (list.length > 0) return list;
   if (payment.paid && planned > 0 && fallbackDate) {
-    return [{ id: `${paymentId}_collection`, amount: planned, receivedDate: fallbackDate, note: String(payment.note || "") }];
+    return [{ id: cryptoId(), amount: planned, receivedDate: fallbackDate, note: String(payment.note || "") }];
   }
   return [];
+}
+
+function validateState(contracts, payments) {
+  if (contracts.length > 10_000 || payments.length > 50_000) {
+    throw validationError("State contains too many records");
+  }
+
+  const contractIds = new Set();
+  for (const contract of contracts) {
+    const id = String(contract?.id || "").trim();
+    if (!id || id.length > 64 || contractIds.has(id)) throw validationError("Contract ids must be unique");
+    contractIds.add(id);
+    if (!String(contract.no || "").trim() || String(contract.no).length > 255) throw validationError("Contract number is invalid");
+    if (!String(contract.company || "").trim() || String(contract.company).length > 255) throw validationError("Company is invalid");
+    if (!String(contract.project || "").trim() || String(contract.project).length > 500) throw validationError("Project is invalid");
+    assertMoney(contract.amount, "Contract amount");
+    if (!isValidDate(contract.signedDate)) throw validationError("Signed date is invalid");
+    const totalInstallments = Number(contract.totalInstallments || 1);
+    if (!Number.isInteger(totalInstallments) || totalInstallments < 1 || totalInstallments > 1000) {
+      throw validationError("Installment count is invalid");
+    }
+  }
+
+  const paymentIds = new Set();
+  const allPaymentIds = payments.map((payment) => String(payment?.id || "").trim()).filter(Boolean);
+  const allPaymentIdSet = new Set(allPaymentIds);
+  if (allPaymentIds.length !== new Set(allPaymentIds).size) throw validationError("Payment ids must be unique");
+  const collectionIds = new Set();
+  const installmentNumbers = new Map();
+  for (const payment of payments) {
+    const paymentId = String(payment?.id || "").trim();
+    const contractId = String(payment?.contractId || "").trim();
+    if (!paymentId || paymentId.length > 64 || paymentIds.has(paymentId)) throw validationError("Payment ids must be unique");
+    if (!contractIds.has(contractId)) throw validationError("Payment must belong to a submitted contract");
+    paymentIds.add(paymentId);
+    const installmentNo = Number(payment.installmentNo || 1);
+    if (!Number.isInteger(installmentNo) || installmentNo < 1 || installmentNo > 1000) throw validationError("Installment number is invalid");
+    const numbers = installmentNumbers.get(contractId) || new Set();
+    if (numbers.has(installmentNo)) throw validationError("Installment numbers must be unique per contract");
+    numbers.add(installmentNo);
+    installmentNumbers.set(contractId, numbers);
+    assertMoney(payment.amount, "Payment amount");
+    if (!isValidDate(payment.dueDate) || !isValidDate(payment.paidDate)) throw validationError("Payment date is invalid");
+    if (String(payment.note || "").length > 5000) throw validationError("Payment note is too long");
+
+    const collections = Array.isArray(payment.collections) ? payment.collections : [];
+    for (const collection of collections) {
+      const collectionId = String(collection?.id || "").trim();
+      if (!collectionId || collectionId.length > 64 || collectionIds.has(collectionId) || allPaymentIdSet.has(collectionId)) {
+        throw validationError("Collection ids must be unique");
+      }
+      collectionIds.add(collectionId);
+      assertMoney(collection.amount, "Collection amount", true);
+      if (!isValidDate(collection.receivedDate)) throw validationError("Collection date is invalid");
+      if (String(collection.note || "").length > 5000) throw validationError("Collection note is too long");
+    }
+  }
+}
+
+function assertMoney(value, label, positive = false) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0 || (positive && number <= 0) || number > 1_000_000_000_000) {
+    throw validationError(`${label} is invalid`);
+  }
+  if (Math.round(number * 100) !== number * 100) throw validationError(`${label} has too many decimal places`);
+}
+
+function isValidDate(value) {
+  if (value === null || value === undefined || value === "") return true;
+  const text = String(value);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return date.toISOString().slice(0, 10) === text;
+}
+
+function validationError(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
 }
 
 function normalizeDate(value) {

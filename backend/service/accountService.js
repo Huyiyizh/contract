@@ -1,5 +1,5 @@
 const userMapper = require("../mapper/userMapper");
-const { hashPassword, randomHex } = require("../utils/cryptoUtil");
+const { hashPassword, randomHex, verifyPassword } = require("../utils/cryptoUtil");
 const authService = require("./authService");
 const emailCodeService = require("./emailCodeService");
 const permissionService = require("./permissionService");
@@ -47,7 +47,7 @@ async function updateProfile(currentUser, raw) {
   return { status: 200, body: { ok: true, user: publicProfile(updated) } };
 }
 
-async function sendEmailChangeCode(currentUser, raw) {
+async function sendEmailChangeCode(currentUser, raw, context = {}) {
   const account = await currentAccount(currentUser);
   if (!account) return { status: 404, body: { error: "User not found" } };
 
@@ -55,7 +55,7 @@ async function sendEmailChangeCode(currentUser, raw) {
   if (email === emailCodeService.cleanEmail(account.email)) {
     return { status: 400, body: { error: "Email is unchanged" } };
   }
-  return emailCodeService.sendEmailChangeCode({ username: account.username, email });
+  return emailCodeService.sendEmailChangeCode({ username: account.username, email }, context);
 }
 
 async function changeEmail(currentUser, raw) {
@@ -87,7 +87,7 @@ async function changePassword(currentUser, raw) {
 
   const currentPassword = String(raw.currentPassword || "");
   const newPassword = String(raw.newPassword || "");
-  if (hashPassword(currentPassword, account.passwordSalt) !== account.passwordHash) {
+  if (!verifyPassword(currentPassword, account.passwordSalt, account.passwordHash).valid) {
     return { status: 400, body: { error: "Current password is incorrect" } };
   }
   if (newPassword.length < 6 || newPassword.length > 64) {

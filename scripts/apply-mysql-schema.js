@@ -2,6 +2,7 @@
 const mysql = require("mysql2/promise");
 const path = require("node:path");
 const { MYSQL_CONFIG, ROOT } = require("../backend/config/appConfig");
+const { ensureMysqlCompatibility } = require("../backend/config/database");
 
 if (require.main === module) {
   main().catch((error) => {
@@ -14,6 +15,7 @@ async function main() {
   const pool = await connectMySql();
   try {
     await applySchema(pool);
+    await ensureMysqlCompatibility(pool);
     console.log(`MySQL schema applied: ${MYSQL_CONFIG.database}`);
   } finally {
     await pool.end();

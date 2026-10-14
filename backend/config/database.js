@@ -85,6 +85,9 @@ if (DB_DRIVER === "sqlite") {
 
 async function initializeDatabase() {
   if (DB_DRIVER !== "mysql") return;
+  if (MYSQL_CONFIG.user.toLowerCase() === "root") {
+    throw new Error("DB_USER must be a dedicated application account; root is not allowed.");
+  }
   const mysql = require("mysql2/promise");
   pool = mysql.createPool({
     host: MYSQL_CONFIG.host,
@@ -102,6 +105,33 @@ async function initializeDatabase() {
   await pool.query("SELECT 1");
   const schema = fs.readFileSync(path.join(ROOT, "mysql", "schema.sql"), "utf8").replace(/^\uFEFF/, "");
   await pool.query(schema);
+  await ensureMysqlCompatibility();
+}
+
+async function ensureMysqlCompatibility(connection = pool) {
+  const [constraints] = await connection.query(
+    `SELECT CONSTRAINT_NAME
+       FROM information_schema.TABLE_CONSTRAINTS
+      WHERE CONSTRAINT_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'user_sessions'
+        AND CONSTRAINT_NAME = 'fk_user_sessions_user'`
+  );
+  if (constraints.length === 0) {
+    await connection.query(
+      "ALTER TABLE user_sessions ADD CONSTRAINT fk_user_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE"
+    );
+  }
+
+  const [columns] = await connection.query(
+    `SELECT COLUMN_NAME
+       FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'email_codes'
+        AND COLUMN_NAME = 'used'`
+  );
+  if (columns.length === 0) {
+    await connection.query("ALTER TABLE email_codes ADD COLUMN used TINYINT NOT NULL DEFAULT 0 AFTER expires_at");
+  }
 }
 
 async function queryAll(sql, params = [], connection = null) {
@@ -178,6 +208,7 @@ function ensureSqliteSchema() {
   for (const column of ["username", "email", "purpose", "code", "expires_at", "used_at", "created_at"]) {
     if (!columnExists("email_codes", column)) db.prepare(`ALTER TABLE email_codes ADD COLUMN ${column} TEXT`).run();
   }
+  if (!columnExists("email_codes", "used")) db.prepare("ALTER TABLE email_codes ADD COLUMN used INTEGER NOT NULL DEFAULT 0").run();
 }
 
 function columnExists(table, column) {
@@ -194,6 +225,7 @@ module.exports = {
   execute,
   get db() { return db; },
   initializeDatabase,
+  ensureMysqlCompatibility,
   isMysql: DB_DRIVER === "mysql",
   queryAll,
   queryOne,

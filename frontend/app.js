@@ -1,6 +1,6 @@
 const VIEW_STATE_KEY = "contract-payment-manager-v2-view";
 const AUTH_TOKEN_KEY = "contract-payment-manager-auth-token";
-const API_BASE = window.CONTRACT_API_BASE || "http://127.0.0.1:3001";
+const API_BASE = window.CONTRACT_API_BASE || window.location.origin;
 const FULL_PAYMENT_TYPE = "全款";
 const PAYMENT_TYPES = [FULL_PAYMENT_TYPE, "首付款", "中间款-1", "中间款-2", "中间款-3", "尾款", "质保金"];
 
@@ -42,6 +42,7 @@ const dashboardDetailState = {
   sortKey: "",
   sortDirection: "asc",
 };
+let localIdCounter = 0;
 
 const els = {
   pageTitle: document.querySelector("#pageTitle"),
@@ -174,6 +175,27 @@ document.querySelectorAll("[data-reminder-filter]").forEach((button) => {
 document.querySelector("#detailBackBtn").addEventListener("click", () => switchView("contracts"));
 document.querySelector("#detailEditBtn").addEventListener("click", () => {
   if (activeDetailContractId) editContract(activeDetailContractId);
+});
+document.addEventListener("click", (event) => {
+  const target = event.target.closest("[data-action]");
+  if (!target) return;
+  const id = target.dataset.id || "";
+  switch (target.dataset.action) {
+    case "quick-collect":
+      quickCollect(id);
+      break;
+    case "open-detail":
+      openContractDetail(id);
+      break;
+    case "edit-contract":
+      editContract(id);
+      break;
+    case "delete-contract":
+      deleteContract(id);
+      break;
+    default:
+      break;
+  }
 });
 els.refreshAdminUsersBtn?.addEventListener("click", loadAdminUsers);
 els.annualYearFilter?.addEventListener("change", () => {
@@ -371,11 +393,22 @@ function normalizePaymentType(type) {
 }
 
 function persist() {
-  return fetch(`${API_BASE}/api/state`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(state),
-  }).catch(() => showToast("数据库保存失败，请检查服务端。"));
+  return persistState();
+}
+
+function cloneState() {
+  return {
+    contracts: state.contracts.map((contract) => ({ ...contract })),
+    payments: state.payments.map((payment) => ({
+      ...payment,
+      collections: Array.isArray(payment.collections) ? payment.collections.map((item) => ({ ...item })) : [],
+    })),
+  };
+}
+
+function restoreState(snapshot) {
+  state.contracts = snapshot.contracts;
+  state.payments = snapshot.payments;
 }
 
 async function persistState() {
@@ -556,7 +589,8 @@ async function handleLogin(event) {
 
     const result = await publicApiJson("/api/login", { username, password });
     await finishLogin(result);
-  } catch {
+  } catch (error) {
+    authEls.error.dataset.lastError = error?.message || "";
     authEls.error.textContent = authErrorText();
   }
 }
@@ -587,7 +621,12 @@ async function publicApiJson(path, body) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw new Error(`API request failed: ${path}`);
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    const error = new Error(payload.error || `API request failed: ${path}`);
+    error.status = response.status;
+    throw error;
+  }
   return response.json();
 }
 
@@ -614,6 +653,12 @@ async function finishLogin(result) {
 }
 
 function authErrorText() {
+  const rawError = authEls.error.dataset.lastError || "";
+  delete authEls.error.dataset.lastError;
+  if (rawError === "Default password is disabled; reset it using the registered email") {
+    return "默认密码已禁用，请通过绑定邮箱重置密码。";
+  }
+  if (rawError === "Too many login attempts") return "登录尝试过于频繁，请稍后再试。";
   if (authMode === "register") return "注册失败：账号已存在，或账号/密码格式不正确。";
   if (authMode === "reset") return "重置失败：账号不存在，或新密码格式不正确。";
   return "账号或密码不正确。";
@@ -976,7 +1021,7 @@ function scheduleContractsRender() {
 }
 
 function isAdminUser() {
-  return Boolean(currentUser?.permissions?.manageUsers || currentUser?.isAdmin || currentUser?.username === "admin");
+  return Boolean(currentUser?.permissions?.manageUsers || currentUser?.isAdmin);
 }
 
 async function loadAdminUsers() {
@@ -1795,7 +1840,7 @@ function collectionPaymentOption(payment) {
   const contract = findContract(payment.contractId);
   const status = payment.paid ? "已回款" : "待回款";
   const label = `${contract?.project || "未命名项目"}｜第 ${payment.installmentNo} 笔｜${payment.type || "款项"}｜${status}`;
-  return `<option value="${payment.id}">${escapeHtml(label)}</option>`;
+  return `<option value="${escapeAttribute(payment.id)}">${escapeHtml(label)}</option>`;
 }
 
 function collectionPaymentsForCompany(company) {
@@ -1853,6 +1898,7 @@ async function saveCollection() {
     showToast("请选择本次到账日期。");
     return;
   }
+  const previousState = cloneState();
   const remaining = remainingFor(payment);
   if (amount - remaining > 0.005 && !confirm(`本次到账 ${moneyExact(amount)} 超过本期剩余应收 ${moneyExact(remaining)}，仍要记录吗？`)) {
     return;
@@ -1861,7 +1907,16 @@ async function saveCollection() {
   // Manual entry: append this hand-recorded receipt to the installment's ledger.
   payment.collections.push({ id: createId(), amount, receivedDate, note: "" });
   recomputePayment(payment);
-  const saved = await persistState();
+  let saved;
+  try {
+    saved = await persistState();
+  } catch (error) {
+    restoreState(previousState);
+    renderAll();
+    showToast("回款保存失败，数据已恢复。");
+    console.error(error);
+    return;
+  }
   if (!saved) return;
   renderAll();
   showToast(payment.paid ? "回款已保存，本期已收满。" : `回款已保存，本期还差 ${moneyExact(remainingFor(payment))}。`);
@@ -1881,7 +1936,7 @@ function reminderRow(payment) {
       <td>${money(payment.amount)}</td>
       <td>
         <span class="status ${status.key}">${status.label}</span>
-        <button class="link-btn" type="button" onclick="quickCollect('${payment.id}')">收款</button>
+        <button class="link-btn" type="button" data-action="quick-collect" data-id="${escapeAttribute(payment.id)}">收款</button>
       </td>
     </tr>
   `;
@@ -1927,9 +1982,9 @@ function contractRow(contract) {
       </td>
       <td>
         <div class="row-actions">
-          <button type="button" onclick="openContractDetail('${contract.id}')">查看</button>
-          <button type="button" onclick="editContract('${contract.id}')">编辑</button>
-          <button class="danger-btn" type="button" onclick="deleteContract('${contract.id}')">删除</button>
+          <button type="button" data-action="open-detail" data-id="${escapeAttribute(contract.id)}">查看</button>
+          <button type="button" data-action="edit-contract" data-id="${escapeAttribute(contract.id)}">编辑</button>
+          <button class="danger-btn" type="button" data-action="delete-contract" data-id="${escapeAttribute(contract.id)}">删除</button>
         </div>
       </td>
     </tr>
@@ -2163,6 +2218,7 @@ async function saveContractWithPayments() {
   const originalButtonText = saveButton.textContent;
   saveButton.textContent = "保存中...";
 
+  const previousState = cloneState();
   try {
     const id = fields.contractId.value || createId();
     const byRatio = fields.payByRatio.value === "true";
@@ -2221,6 +2277,8 @@ async function saveContractWithPayments() {
     showToast("合同已保存，款项明细已同步更新。");
     switchView("contracts");
   } catch (error) {
+    restoreState(previousState);
+    renderAll();
     console.error(error);
     showToast("合同保存失败，请检查登录状态和数据库连接。");
   } finally {
@@ -2231,13 +2289,22 @@ async function saveContractWithPayments() {
 
 async function deleteContract(id) {
   if (!confirm("删除合同会同时删除它下面的款项子表，确定继续吗？")) return;
+  const previousState = cloneState();
   state.contracts = state.contracts.filter((contract) => contract.id !== id);
   state.payments = state.payments.filter((payment) => payment.contractId !== id);
   if (activeDetailContractId === id) {
     activeDetailContractId = "";
     currentView = "contracts";
   }
-  await persistState();
+  try {
+    if (!(await persistState())) return;
+  } catch (error) {
+    restoreState(previousState);
+    renderAll();
+    showToast("删除失败，数据已恢复。");
+    console.error(error);
+    return;
+  }
   persistViewState();
   renderAll();
 }
@@ -2753,7 +2820,8 @@ function createId() {
     const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
-  return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  localIdCounter += 1;
+  return `id-${Date.now()}-${localIdCounter}`;
 }
 
 function setText(selector, value) {
