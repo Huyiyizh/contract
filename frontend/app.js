@@ -1148,13 +1148,7 @@ function renderDashboard() {
   renderCompanyBarChart(companies);
   setupDashboardAutoScroll();
 
-  const rank = companies
-    .map((item) => ({
-      ...item,
-      amount: item.paid,
-      progress: item.total > 0 ? Math.round((item.paid / item.total) * 100) : 0,
-    }))
-    .sort((a, b) => b.amount - a.amount || sortByInitialAsc(a.company, b.company));
+  const rank = companyRankRows(companies);
 
   els.companyRank.innerHTML = rank.length
     ? rankTable(rank)
@@ -1360,6 +1354,16 @@ function setupAutoScroll(element, options = {}) {
   state.frame = requestAnimationFrame(() => {
     state.frame = requestAnimationFrame(step);
   });
+}
+
+function companyRankRows(companies = companyStats()) {
+  return companies
+    .map((item) => ({
+      ...item,
+      amount: item.paid,
+      progress: item.total > 0 ? Math.round((item.paid / item.total) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount || sortByInitialAsc(a.company, b.company));
 }
 
 function rankTable(rows) {
@@ -2813,6 +2817,7 @@ function openDashboardDetail(type, options = {}) {
   dashboardDetailState.sortKey = config.defaultSortKey || config.headers[0]?.key || "";
   dashboardDetailState.sortDirection = config.defaultSortDirection || "asc";
   els.dashboardDetailSearch.value = "";
+  els.dashboardDetailSearch.placeholder = config.searchPlaceholder || "筛选合同编号、公司、项目、款项类型";
   els.dashboardDetailPageSize.value = String(dashboardDetailState.pageSize);
   els.dashboardDetailTitle.textContent = config.title;
   renderDashboardDetailTable();
@@ -3027,6 +3032,29 @@ function dashboardDetailConfig(type, options = {}) {
       defaultSortKey: "date",
       defaultSortDirection: "asc",
     },
+    companyRank: {
+      title: "公司已回款排行",
+      headers: [
+        { key: "rank", label: "序号" },
+        { key: "company", label: "公司名称" },
+        { key: "amount", label: "已回款金额" },
+        { key: "rate", label: "已回款进度" },
+        { key: "pendingCount", label: "待回款笔数" },
+      ],
+      rows: companyRankRows().map((item, index) =>
+        makeDashboardDetailRow({
+          rank: index + 1,
+          company: item.company || "",
+          amount: Number(item.amount || 0),
+          rate: item.progress,
+          pendingCount: item.pendingPayments.length,
+        })
+      ),
+      emptyText: "暂无已回款数据",
+      defaultSortKey: "amount",
+      defaultSortDirection: "desc",
+      searchPlaceholder: "筛选公司名称",
+    },
   };
 
   return map[type] || map.upcoming;
@@ -3073,6 +3101,7 @@ function paymentDetailRow(payment, options = {}) {
 
 function makeDashboardDetailRow(values) {
   const cells = [];
+  if ("rank" in values) cells.push(values.rank);
   if ("no" in values) cells.push(escapeHtml(values.no || "-"));
   if ("company" in values) cells.push(escapeHtml(values.company || "-"));
   if ("project" in values) cells.push(escapeHtml(values.project || "-"));
@@ -3081,6 +3110,7 @@ function makeDashboardDetailRow(values) {
   if ("status" in values) cells.push(`<span class="status ${escapeAttribute(values.statusKey || "")}">${escapeHtml(values.status || "-")}</span>`);
   if ("amount" in values) cells.push(money(values.amount));
   if ("rate" in values) cells.push(`${values.rate}%`);
+  if ("pendingCount" in values) cells.push(values.pendingCount);
   if ("collectPaymentId" in values) {
     cells.push(
       `<button class="link-btn dialog-collect-btn" type="button" data-quick-collect="${escapeAttribute(values.collectPaymentId)}">收款</button>`

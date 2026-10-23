@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>个人合同管理</title>
-    <link rel="stylesheet" href="./styles.css?v=20261023-desc1" />
+    <link rel="stylesheet" href="./styles.css?v=20261023-rank1" />
   </head>
   <body>
     <aside class="sidebar">
@@ -134,7 +134,12 @@
           </section>
 
           <section class="panel rank-panel">
-            <div class="panel-head"><h2>公司已回款排行</h2></div>
+            <div class="panel-head">
+              <h2>公司已回款排行</h2>
+              <button class="panel-expand-btn" type="button" data-dashboard-detail="companyRank" aria-label="放大查看公司已回款排行" title="放大查看全部排行">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 3.2H3.2v4.3M12.5 3.2h4.3v4.3M16.8 12.5v4.3h-4.3M3.2 12.5v4.3h4.3" /></svg>
+              </button>
+            </div>
             <div class="rank-list" id="companyRank"></div>
           </section>
         </div>
@@ -445,8 +450,8 @@
     </dialog>
 
     <script src="./vendor/anime.umd.min.js?v=4.4.1"></script>
-    <script src="./app.js?v=20261023-desc1"></script>
-    <script src="./anime-motion.js?v=20261023-desc1"></script>
+    <script src="./app.js?v=20261023-rank1"></script>
+    <script src="./anime-motion.js?v=20261023-rank1"></script>
   </body>
 </html>
 

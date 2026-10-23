@@ -228,6 +228,7 @@ a {
 .filter-menu::-webkit-scrollbar,
 .select-pop::-webkit-scrollbar,
 .company-bars::-webkit-scrollbar,
+.rank-table::-webkit-scrollbar,
 .pie-compass-legend::-webkit-scrollbar,
 dialog::-webkit-scrollbar {
   height: 10px;
@@ -239,6 +240,7 @@ dialog::-webkit-scrollbar {
 .filter-menu::-webkit-scrollbar-thumb,
 .select-pop::-webkit-scrollbar-thumb,
 .company-bars::-webkit-scrollbar-thumb,
+.rank-table::-webkit-scrollbar-thumb,
 .pie-compass-legend::-webkit-scrollbar-thumb,
 dialog::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
@@ -2065,6 +2067,8 @@ button.metric:focus-visible .metric-foot i {
   display: grid;
   gap: var(--sp-1);
   align-content: center;
+  /* safe：条目超出高度时退回顶部对齐，否则居中会把首行顶出滚动区且滚不回来 */
+  align-content: safe center;
   min-width: 0;
   max-height: 240px;
   overflow-y: auto;
@@ -2137,7 +2141,10 @@ button.metric:focus-visible .metric-foot i {
 }
 
 .rank-table {
-  overflow: hidden;
+  /* 折叠态只露出前几行，其余靠滚轮查看；表头吸顶保住列含义 */
+  overflow: hidden auto;
+  max-height: 248px;
+  overscroll-behavior: contain;
   border: 1px solid var(--hairline);
   border-radius: var(--r-2);
 }
@@ -2152,6 +2159,9 @@ button.metric:focus-visible .metric-foot i {
 }
 
 .rank-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   height: 38px;
   background: var(--surface-sunken);
   border-bottom: 1px solid var(--hairline);
@@ -2194,6 +2204,42 @@ button.metric:focus-visible .metric-foot i {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--sp-2);
+}
+
+.rank-panel .panel-head {
+  align-items: center;
+}
+
+.panel-expand-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-1);
+  background: var(--field-bg);
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: background-color var(--t-1) var(--ease), color var(--t-1) var(--ease), border-color var(--t-1) var(--ease);
+}
+
+.panel-expand-btn:hover {
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  color: var(--accent-ink);
+}
+
+.panel-expand-btn svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 #dashboardView .table-panel table {
