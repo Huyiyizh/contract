@@ -949,7 +949,7 @@ function switchView(view, options = {}) {
   if (!isAdminUser() && view === "adminUsers") view = "dashboard";
   currentView = view;
   const viewMeta = {
-    dashboard: { title: "总览", eyebrow: "回款工作台", description: "集中查看合同规模、回款进度与近期应收。" },
+    dashboard: { title: "总览", eyebrow: "回款工作台", description: "" },
     entry: { title: "合同录入", eyebrow: "合同管理", description: "录入合同主体信息，并拆分每一笔应收计划。" },
     collection: { title: "回款录入", eyebrow: "到账登记", description: "逐笔登记实际到账金额，系统自动累计回款进度。" },
     contracts: { title: "合同列表", eyebrow: "合同管理", description: "筛选、查看和维护全部合同及回款状态。" },
@@ -1392,6 +1392,18 @@ function rankTable(rows) {
   `;
 }
 
+function chartTheme() {
+  const styles = getComputedStyle(document.documentElement);
+  const read = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+  return {
+    grid: read("--chart-grid", "#e8e8ed"),
+    axis: read("--chart-axis", "#c6c6cb"),
+    barTop: read("--chart-bar-top", "#0071e3"),
+    barBottom: read("--chart-bar-bottom", "#0071e3"),
+    palette: Array.from({ length: 10 }, (_, index) => read(`--chart-${index + 1}`, "#0071e3")),
+  };
+}
+
 function renderMonthlyChart(year) {
   const monthlyCents = Array.from({ length: 12 }, () => 0);
   state.payments.forEach((payment) => {
@@ -1405,6 +1417,7 @@ function renderMonthlyChart(year) {
 
   const max = Math.max(...monthly, 1);
   const yMax = monthlyAxisMax(max);
+  const theme = chartTheme();
   const ticks = Array.from({ length: 5 }, (_, index) => Math.round((yMax / 4) * index));
   const bars = monthly
     .map((value, index) => {
@@ -1432,7 +1445,7 @@ function renderMonthlyChart(year) {
       const y = 132 - (tick / yMax) * 118;
       return `
         <g>
-          <line x1="54" y1="${y}" x2="596" y2="${y}" stroke="#e6ebf4"></line>
+          <line x1="54" y1="${y}" x2="596" y2="${y}" stroke="${theme.grid}"></line>
           <text x="48" y="${y + 4}" text-anchor="end" class="chart-label">${axisNumberText(tick)}</text>
         </g>
       `;
@@ -1443,12 +1456,12 @@ function renderMonthlyChart(year) {
     <svg viewBox="0 0 620 170" preserveAspectRatio="none" role="img" aria-label="${year}年每月回款金额柱状图">
       <defs>
         <linearGradient id="monthlyGradient" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stop-color="#18c76f"></stop>
-          <stop offset="100%" stop-color="#1677ff"></stop>
+          <stop offset="0%" stop-color="${theme.barTop}"></stop>
+          <stop offset="100%" stop-color="${theme.barBottom}"></stop>
         </linearGradient>
       </defs>
       ${tickLines}
-      <line x1="54" y1="132" x2="596" y2="132" stroke="#cfd8e6"></line>
+      <line x1="54" y1="132" x2="596" y2="132" stroke="${theme.axis}"></line>
       ${bars}
     </svg>
   `;
@@ -1476,7 +1489,7 @@ function renderCompanyPieChart(companies) {
   }
 
   const total = sum(data, "total");
-  const colors = ["#00cf91", "#2684ff", "#ffad24", "#8b5cff", "#ff4f8a", "#00c7d9", "#ffd43b", "#56cf45", "#536dff", "#ff6b3d"];
+  const colors = chartTheme().palette;
   const cx = 170;
   const cy = 170;
   const radius = 132;
@@ -1885,7 +1898,7 @@ async function saveCollection() {
   if (!els.collectionForm.reportValidity()) return;
   const payment = state.payments.find((item) => item.id === els.collectionPayment.value);
   if (!payment) {
-    alert("请选择需要录入回款的笔数。");
+    showToast("请选择需要录入回款的笔数。");
     return;
   }
   const amount = Number(els.collectionAmount.value || 0);
@@ -1967,8 +1980,8 @@ function contractRow(contract) {
   return `
     <tr>
       <td><strong class="contract-no">${escapeHtml(contract.no)}</strong></td>
-      <td><span class="company-name">${escapeHtml(contract.company)}</span></td>
-      <td><span class="project-name">${escapeHtml(contract.project)}</span></td>
+      <td><span class="company-name" title="${escapeAttribute(contract.company)}">${escapeHtml(contract.company)}</span></td>
+      <td><span class="project-name" title="${escapeAttribute(contract.project)}">${escapeHtml(contract.project)}</span></td>
       <td>${formatDate(contract.signedDate)}</td>
       <td>${money(contract.amount)}</td>
       <td><span class="pay-mode">${contract.payByRatio ? "按比例支付" : "按金额支付"}</span></td>
@@ -2121,37 +2134,410 @@ function applyFullPaymentTypes() {
   els.paymentEditorRows.querySelectorAll(".payment-row").forEach((row) => applyFullPaymentType(row));
 }
 
+/* Apple 风格日期弹层：系统日历弹窗无法用 CSS 定制，这里自建一层，
+   选中后仍写回原 <input type="date"> 的 YYYY-MM-DD 值，数据契约不变。 */
+const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+const datePicker = { root: null, input: null, month: null, active: "" };
+
+function isoDay(date) {
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function parseIsoDay(value) {
+  const [year, month, day] = String(value || "").split("-").map(Number);
+  if (!year || !month || !day) return null;
+  const date = new Date(year, month - 1, day);
+  return isoDay(date) === String(value) ? date : null;
+}
+
+function labelDay(date) {
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function mondayOffset(date) {
+  return (date.getDay() + 6) % 7;
+}
+
+function commitDate(value) {
+  const input = datePicker.input;
+  if (!input) return;
+  input.type = value ? "date" : "text";
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function closeDatePicker({ focus = true } = {}) {
+  if (!datePicker.root || datePicker.root.hidden) return;
+  const input = datePicker.input;
+  datePicker.root.hidden = true;
+  datePicker.input = null;
+  if (focus && input) input.focus({ preventScroll: true });
+}
+
+function renderDatePicker() {
+  const root = datePicker.root;
+  const view = datePicker.month;
+  const selectedIso = datePicker.input ? String(datePicker.input.value || "") : "";
+  const todayIso = todayString();
+  root.querySelector(".date-pop-title").textContent = `${view.getFullYear()}年${view.getMonth() + 1}月`;
+
+  const start = new Date(view.getFullYear(), view.getMonth(), 1 - mondayOffset(view));
+  const cells = [];
+  for (let index = 0; index < 42; index += 1) {
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+    const iso = isoDay(day);
+    const classes = ["date-pop-day"];
+    if (day.getMonth() !== view.getMonth()) classes.push("is-outside");
+    if (iso === todayIso) classes.push("is-today");
+    if (iso === selectedIso) classes.push("is-selected");
+    const tabbable = iso === datePicker.active ? "" : ' tabindex="-1"';
+    cells.push(`<button type="button" class="${classes.join(" ")}" data-day="${iso}" aria-label="${labelDay(day)}"${tabbable}>${day.getDate()}</button>`);
+  }
+  root.querySelector(".date-pop-grid").innerHTML = cells.join("");
+}
+
+function focusDatePickerDay(date) {
+  datePicker.active = isoDay(date);
+  datePicker.month = new Date(date.getFullYear(), date.getMonth(), 1);
+  renderDatePicker();
+  const cell = datePicker.root.querySelector(`[data-day="${datePicker.active}"]`);
+  if (cell) cell.focus({ preventScroll: true });
+}
+
+function shiftDatePickerMonth(delta) {
+  const base = parseIsoDay(datePicker.active) || datePicker.month;
+  focusDatePickerDay(new Date(base.getFullYear(), base.getMonth() + delta, base.getDate()));
+}
+
+function onDatePickerKeydown(event) {
+  const current = parseIsoDay(datePicker.active);
+  if (!current) return;
+  const dayOffsets = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  const { key } = event;
+
+  if (key in dayOffsets) {
+    event.preventDefault();
+    focusDatePickerDay(new Date(current.getFullYear(), current.getMonth(), current.getDate() + dayOffsets[key]));
+  } else if (key === "PageUp" || key === "PageDown") {
+    event.preventDefault();
+    const months = key === "PageUp" ? -1 : 1;
+    const shifted = new Date(current.getFullYear(), current.getMonth() + months, 1);
+    const lastDay = new Date(shifted.getFullYear(), shifted.getMonth() + 1, 0).getDate();
+    focusDatePickerDay(new Date(shifted.getFullYear(), shifted.getMonth(), Math.min(current.getDate(), lastDay)));
+  } else if (key === "Home" || key === "End") {
+    event.preventDefault();
+    const offset = key === "Home" ? -mondayOffset(current) : 6 - mondayOffset(current);
+    focusDatePickerDay(new Date(current.getFullYear(), current.getMonth(), current.getDate() + offset));
+  } else if (key === "Enter" || key === " ") {
+    event.preventDefault();
+    commitDate(datePicker.active);
+    closeDatePicker();
+  } else if (key === "Escape") {
+    event.preventDefault();
+    closeDatePicker();
+  } else if (key === "Tab") {
+    closeDatePicker({ focus: false });
+  }
+}
+
+function positionDatePicker(input) {
+  const root = datePicker.root;
+  const rect = input.getBoundingClientRect();
+  const box = root.getBoundingClientRect();
+  const margin = 8;
+  const gap = 6;
+  let top = rect.bottom + gap;
+  if (top + box.height > window.innerHeight - margin) top = Math.max(margin, rect.top - gap - box.height);
+  const left = Math.min(Math.max(margin, rect.left), Math.max(margin, window.innerWidth - box.width - margin));
+  root.style.left = `${Math.round(left)}px`;
+  root.style.top = `${Math.round(top)}px`;
+}
+
+function ensureDatePicker() {
+  if (datePicker.root) return datePicker.root;
+  const root = document.createElement("div");
+  root.className = "date-pop";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-label", "选择日期");
+  root.hidden = true;
+  root.innerHTML = `
+    <header class="date-pop-head">
+      <button class="date-pop-step" type="button" data-shift="-1" aria-label="上个月">‹</button>
+      <span class="date-pop-title"></span>
+      <button class="date-pop-step" type="button" data-shift="1" aria-label="下个月">›</button>
+    </header>
+    <div class="date-pop-week" aria-hidden="true">${WEEKDAY_LABELS.map((label) => `<span>${label}</span>`).join("")}</div>
+    <div class="date-pop-grid"></div>
+    <footer class="date-pop-foot">
+      <button class="date-pop-clear" type="button">清除</button>
+      <button class="date-pop-today" type="button">今天</button>
+    </footer>
+  `;
+
+  root.addEventListener("click", (event) => {
+    const step = event.target.closest(".date-pop-step");
+    if (step) {
+      shiftDatePickerMonth(Number(step.dataset.shift));
+      return;
+    }
+    if (event.target.closest(".date-pop-today")) {
+      commitDate(todayString());
+      closeDatePicker();
+      return;
+    }
+    if (event.target.closest(".date-pop-clear")) {
+      commitDate("");
+      closeDatePicker();
+      return;
+    }
+    const cell = event.target.closest("[data-day]");
+    if (cell) {
+      commitDate(cell.dataset.day);
+      closeDatePicker();
+    }
+  });
+  root.addEventListener("keydown", onDatePickerKeydown);
+
+  document.addEventListener("pointerdown", (event) => {
+    if (root.hidden || root.contains(event.target) || event.target === datePicker.input) return;
+    closeDatePicker({ focus: false });
+  }, true);
+  window.addEventListener("scroll", () => {
+    if (!root.hidden && datePicker.input) positionDatePicker(datePicker.input);
+  }, true);
+  window.addEventListener("resize", () => closeDatePicker({ focus: false }));
+
+  document.body.appendChild(root);
+  datePicker.root = root;
+  return root;
+}
+
+function openDatePicker(input) {
+  const root = ensureDatePicker();
+  datePicker.input = input;
+  const current = parseIsoDay(input.value) || parseIsoDay(todayString());
+  datePicker.active = isoDay(current);
+  datePicker.month = new Date(current.getFullYear(), current.getMonth(), 1);
+  root.hidden = false;
+  renderDatePicker();
+  positionDatePicker(input);
+  const cell = root.querySelector(`[data-day="${datePicker.active}"]`);
+  if (cell) cell.focus({ preventScroll: true });
+}
+
 function bindDatePlaceholder(input) {
   if (!input || input.dataset.datePickerBound === "true") return;
   input.dataset.datePickerBound = "true";
   input.classList.add("date-picker-input");
 
-  input.addEventListener("focus", () => {
-    input.type = "date";
-  });
-  input.addEventListener("click", () => {
-    if (typeof input.showPicker === "function") {
-      try {
-        input.showPicker();
-      } catch {
-        // Some browsers only allow showPicker from a direct user gesture.
-      }
-    }
-  });
+  // 空值时保持 text 以显示占位符；切换 type 会打断这次点击，因此只在写值时才切成 date。
+  input.addEventListener("click", () => openDatePicker(input));
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" && event.key !== " ") return;
-    if (typeof input.showPicker !== "function") return;
     event.preventDefault();
-    try {
-      input.showPicker();
-    } catch {
-      // The browser will keep its native keyboard behavior as a fallback.
-    }
+    openDatePicker(input);
   });
   input.addEventListener("blur", () => {
     if (!input.value) input.type = "text";
   });
 }
+
+/* 自绘下拉面板：Chrome 的 <select> 展开列表由系统绘制、吃不了 CSS，这里拦下展开动作
+   自己画一层；选中值仍写回原 select 并派发 input/change，required 与既有监听都不变。 */
+const selectPicker = { root: null, select: null, active: -1 };
+
+function selectPopHost(select) {
+  // dialog 在顶层渲染，面板必须挂进同一个宿主才不会被压在弹层下面。
+  return select.closest("dialog") || document.body;
+}
+
+function selectFromTarget(target) {
+  const select = target.closest("select");
+  if (select) return select;
+  const label = target.closest("label");
+  if (!label) return null;
+  const bound = label.htmlFor ? document.getElementById(label.htmlFor) : null;
+  const control = bound || label.querySelector("select");
+  return control instanceof HTMLSelectElement ? control : null;
+}
+
+function renderSelectPop() {
+  const select = selectPicker.select;
+  if (!select) return;
+  selectPicker.root.innerHTML = Array.from(select.options)
+    .map((option, index) => {
+      const classes = ["select-pop-item"];
+      if (index === select.selectedIndex) classes.push("is-selected");
+      if (index === selectPicker.active) classes.push("is-active");
+      if (option.disabled) classes.push("is-disabled");
+      return `<div class="${classes.join(" ")}" data-index="${index}"><span>${escapeHtml(option.textContent.trim())}</span><i aria-hidden="true">✓</i></div>`;
+    })
+    .join("");
+}
+
+function highlightSelectItem(index, shouldScroll) {
+  selectPicker.active = index;
+  const items = selectPicker.root.querySelectorAll(".select-pop-item");
+  for (const item of items) item.classList.toggle("is-active", Number(item.dataset.index) === index);
+  if (shouldScroll) items[index]?.scrollIntoView({ block: "nearest" });
+}
+
+function moveSelectHighlight(delta) {
+  const total = selectPicker.select.options.length;
+  let next = selectPicker.active;
+  for (let step = 0; step < total; step += 1) {
+    next = (next + delta + total) % total;
+    if (!selectPicker.select.options[next].disabled) break;
+  }
+  highlightSelectItem(next, true);
+}
+
+function positionSelectPop() {
+  const { root, select } = selectPicker;
+  if (root && !root.hidden && select?.isConnected) {
+    const rect = select.getBoundingClientRect();
+    if (rect.bottom >= 0 && rect.top <= window.innerHeight) {
+      const gap = 6;
+      root.style.width = `${Math.min(Math.max(rect.width, 140), window.innerWidth - 16)}px`;
+      const popHeight = root.offsetHeight;
+      const upward = rect.bottom + gap + popHeight > window.innerHeight - 8 && rect.top - gap - popHeight >= 8;
+      root.classList.toggle("is-upward", upward);
+      root.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - root.offsetWidth - 8))}px`;
+      const top = upward ? rect.top - gap - popHeight : rect.bottom + gap;
+      root.style.top = `${Math.max(8, Math.min(top, window.innerHeight - popHeight - 8))}px`;
+      return;
+    }
+  }
+  closeSelectPop();
+}
+
+function closeSelectPop() {
+  const select = selectPicker.select;
+  selectPicker.select = null;
+  selectPicker.active = -1;
+  select?.removeAttribute("aria-expanded");
+  if (selectPicker.root) {
+    selectPicker.root.hidden = true;
+    selectPicker.root.innerHTML = "";
+  }
+}
+
+function commitSelectOption(index) {
+  const select = selectPicker.select;
+  closeSelectPop();
+  const option = select?.options?.[index];
+  if (!select?.isConnected || !option || option.disabled) return;
+  const changed = select.selectedIndex !== index;
+  select.selectedIndex = index;
+  if (changed) {
+    select.dispatchEvent(new Event("input", { bubbles: true }));
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  select.focus({ preventScroll: true });
+}
+
+function ensureSelectPop() {
+  if (selectPicker.root) return selectPicker.root;
+  const root = document.createElement("div");
+  root.className = "select-pop";
+  root.setAttribute("aria-hidden", "true");
+  root.hidden = true;
+  root.addEventListener("click", (event) => {
+    const item = event.target.closest(".select-pop-item");
+    if (item) commitSelectOption(Number(item.dataset.index));
+  });
+  root.addEventListener("pointermove", (event) => {
+    const item = event.target.closest(".select-pop-item");
+    if (!item) return;
+    highlightSelectItem(Number(item.dataset.index), false);
+  });
+  document.body.appendChild(root);
+  selectPicker.root = root;
+  return root;
+}
+
+function openSelectPop(select) {
+  if (selectPicker.select === select) {
+    closeSelectPop();
+    return;
+  }
+  closeSelectPop();
+  const root = ensureSelectPop();
+  selectPicker.select = select;
+  selectPicker.active = Math.max(select.selectedIndex, 0);
+  const host = selectPopHost(select);
+  if (root.parentNode !== host) host.appendChild(root);
+  root.hidden = false;
+  select.setAttribute("aria-expanded", "true");
+  renderSelectPop();
+  positionSelectPop();
+  highlightSelectItem(selectPicker.active, true);
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const select = selectFromTarget(event.target);
+  if (select) {
+    if (select.disabled || !select.options.length) return;
+    event.preventDefault();
+    select.focus({ preventScroll: true });
+    openSelectPop(select);
+    return;
+  }
+  if (selectPicker.select && !event.target.closest(".select-pop")) closeSelectPop();
+}, true);
+
+document.addEventListener("keydown", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const select = event.target.closest("select");
+  if (!select) return;
+  if (selectPicker.select !== select) {
+    if (event.key === " " || (event.altKey && (event.key === "ArrowDown" || event.key === "ArrowUp"))) {
+      event.preventDefault();
+      openSelectPop(select);
+    }
+    return;
+  }
+  const last = select.options.length - 1;
+  switch (event.key) {
+    case "ArrowDown":
+      event.preventDefault();
+      moveSelectHighlight(1);
+      break;
+    case "ArrowUp":
+      event.preventDefault();
+      moveSelectHighlight(-1);
+      break;
+    case "Home":
+      event.preventDefault();
+      highlightSelectItem(0, true);
+      break;
+    case "End":
+      event.preventDefault();
+      highlightSelectItem(last, true);
+      break;
+    case "Enter":
+    case " ":
+      event.preventDefault();
+      commitSelectOption(selectPicker.active);
+      break;
+    case "Escape":
+      event.preventDefault();
+      event.stopPropagation();
+      closeSelectPop();
+      break;
+    case "Tab":
+      closeSelectPop();
+      break;
+    default:
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) closeSelectPop();
+  }
+}, true);
+
+window.addEventListener("scroll", positionSelectPop, true);
+window.addEventListener("resize", closeSelectPop);
 
 function syncRatioMode() {
   const byRatio = fields.payByRatio.value === "true";
@@ -2210,7 +2596,7 @@ async function saveContractWithPayments() {
 
   const paymentRows = [...els.paymentEditorRows.querySelectorAll(".payment-row")];
   if (!paymentRows.length) {
-    alert("请至少录入一笔款项。");
+    showToast("请至少录入一笔款项。");
     return;
   }
   const saveButton = document.querySelector("#saveContractBtn");
@@ -2440,10 +2826,10 @@ function renderDashboardDetailTable() {
   els.dashboardDetailHead.innerHTML = config.headers
     .map((header) => {
       if (header.sortable === false) {
-        return `<th class="dialog-action-column">${escapeHtml(header.label)}</th>`;
+        return `<th class="dialog-action-column" scope="col">${escapeHtml(header.label)}</th>`;
       }
       return `
-        <th>
+        <th scope="col">
           <button class="sort-head ${dashboardDetailState.sortKey === header.key ? "active-sort" : ""}" data-dashboard-detail-sort="${header.key}" data-direction="${dashboardDetailState.sortKey === header.key ? dashboardDetailState.sortDirection : ""}" type="button">
             ${escapeHtml(header.label)}<i></i>
           </button>
@@ -2833,6 +3219,8 @@ function showToast(message) {
   if (!toast) {
     toast = document.createElement("div");
     toast.className = "toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
     document.body.appendChild(toast);
   }
   toast.textContent = message;

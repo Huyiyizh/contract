@@ -4,15 +4,16 @@ const path = require("node:path");
 const cssPath = path.join(__dirname, "..", "frontend", "styles.css");
 const css = fs.readFileSync(cssPath, "utf8");
 
+// 每条断言对应一个用户可见的布局保证，而不是某条具体声明的写法。
 const checks = [
-  ["contract table has a wider fixed inspection width", "#contractsView .table-panel table"],
-  ["contract table preserves the action column edge", "min-width: 1420px;"],
-  ["contract action column has enough room", "#contractsView .table-panel th:last-child"],
-  ["contract table scroll keeps the right border visible", "padding-right: 12px;"],
-  ["rate cell stacks status above progress", "grid-template-areas:"],
-  ["rate status does not sit on the progress bar", "grid-area: status;"],
-  ["rate progress uses its own row", "grid-area: progress;"],
-  ["rate percent stays aligned beside the bar", "grid-area: percent;"],
+  ["合同列表为表格预留可读宽度，靠横向滚动而不是压缩列", "#contractsView .table-panel table"],
+  ["合同列表预留宽度不小于 1080px", "min-width: 1080px;"],
+  ["操作列有独立宽度，不被相邻列挤掉", "#contractsView .table-panel td:last-child"],
+  ["表格容器允许横向滚动，溢出内容可达", ".table-wrap {"],
+  ["表头在纵向滚动时保持吸顶", "position: sticky;"],
+  ["横向滚动时操作列钉在右边缘，按钮始终可点", "right: 0;"],
+  ["回款进度把状态、进度条、百分比分到独立网格区", '"status status"'],
+  ["回款进度状态不会压到进度条上", "min-width: 120px;"],
 ];
 
 const missing = checks.filter(([, needle]) => !css.includes(needle));

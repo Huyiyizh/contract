@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>个人合同管理</title>
-    <link rel="stylesheet" href="./styles.css?v=20260831-profile-years-2" />
+    <link rel="stylesheet" href="./styles.css?v=20261023-desc1" />
   </head>
   <body>
     <aside class="sidebar">
@@ -53,7 +53,7 @@
         <div class="topbar-title">
           <p class="eyebrow" id="pageEyebrow">回款工作台</p>
           <h1 id="pageTitle">总览</h1>
-          <p class="page-description" id="pageDescription">集中查看合同规模、回款进度与近期应收。</p>
+          <p class="page-description" id="pageDescription"></p>
         </div>
         <div class="topbar-actions"></div>
       </header>
@@ -148,13 +148,13 @@
             <table>
               <thead>
                 <tr>
-                  <th><button class="filter-head" data-reminder-filter="contractNo" type="button" aria-haspopup="listbox" aria-expanded="false"><span>合同编号</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
-                  <th><button class="filter-head" data-reminder-filter="company" type="button" aria-haspopup="listbox" aria-expanded="false"><span>公司名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
-                  <th><button class="filter-head" data-reminder-filter="project" type="button" aria-haspopup="listbox" aria-expanded="false"><span>项目名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
-                  <th><button class="filter-head" data-reminder-filter="type" type="button" aria-haspopup="listbox" aria-expanded="false"><span>款项类型</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
-                  <th><button class="filter-head" data-reminder-filter="dueMonth" type="button" aria-haspopup="listbox" aria-expanded="false"><span>预计回款时间</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
-                  <th><span class="filter-head disabled-filter">款项金额</span></th>
-                  <th><span class="filter-head disabled-filter">状态</span></th>
+                  <th scope="col"><button class="filter-head" data-reminder-filter="contractNo" type="button" aria-haspopup="listbox" aria-expanded="false"><span>合同编号</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th scope="col"><button class="filter-head" data-reminder-filter="company" type="button" aria-haspopup="listbox" aria-expanded="false"><span>公司名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th scope="col"><button class="filter-head" data-reminder-filter="project" type="button" aria-haspopup="listbox" aria-expanded="false"><span>项目名称</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th scope="col"><button class="filter-head" data-reminder-filter="type" type="button" aria-haspopup="listbox" aria-expanded="false"><span>款项类型</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th scope="col"><button class="filter-head" data-reminder-filter="dueMonth" type="button" aria-haspopup="listbox" aria-expanded="false"><span>预计回款时间</span><svg class="filter-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5h13l-5.1 5.8v3.7l-2.8 1.3v-5z" /></svg></button></th>
+                  <th scope="col"><span class="filter-head disabled-filter">款项金额</span></th>
+                  <th scope="col"><span class="filter-head disabled-filter">状态</span></th>
                 </tr>
               </thead>
               <tbody id="reminderRows"></tbody>
@@ -272,15 +272,15 @@
             <table>
               <thead>
                 <tr>
-                  <th><button class="sort-head" data-contract-sort="no" type="button">合同编号<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="company" type="button">公司名称<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="project" type="button">项目名称<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="signedDate" type="button">签订时间<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="amount" type="button">合同总金额<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="payMode" type="button">支付方式<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="installments" type="button">总计笔数<i></i></button></th>
-                  <th><button class="sort-head" data-contract-sort="rate" type="button">回款进度<i></i></button></th>
-                  <th>操作</th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="no" type="button">合同编号<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="company" type="button">公司名称<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="project" type="button">项目名称<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="signedDate" type="button">签订时间<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="amount" type="button">合同总金额<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="payMode" type="button">支付方式<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="installments" type="button">总计笔数<i></i></button></th>
+                  <th scope="col"><button class="sort-head" data-contract-sort="rate" type="button">回款进度<i></i></button></th>
+                  <th scope="col">操作</th>
                 </tr>
               </thead>
               <tbody id="contractRows"></tbody>
@@ -310,15 +310,15 @@
             <table>
               <thead>
                 <tr>
-                  <th>第几笔</th>
-                  <th>款项类型</th>
-                  <th>款项比例</th>
-                  <th>款项金额</th>
-                  <th>已收金额</th>
-                  <th>预计回款时间</th>
-                  <th>实际回款时间</th>
-                  <th>备注</th>
-                  <th>状态</th>
+                  <th scope="col">第几笔</th>
+                  <th scope="col">款项类型</th>
+                  <th scope="col">款项比例</th>
+                  <th scope="col">款项金额</th>
+                  <th scope="col">已收金额</th>
+                  <th scope="col">预计回款时间</th>
+                  <th scope="col">实际回款时间</th>
+                  <th scope="col">备注</th>
+                  <th scope="col">状态</th>
                 </tr>
               </thead>
               <tbody id="detailPaymentRows"></tbody>
@@ -393,11 +393,11 @@
             <table class="admin-users-table">
               <thead>
                 <tr>
-                  <th>账号</th>
-                  <th>花名</th>
-                  <th>邮箱</th>
-                  <th>注册时间</th>
-                  <th>修改密码</th>
+                  <th scope="col">账号</th>
+                  <th scope="col">花名</th>
+                  <th scope="col">邮箱</th>
+                  <th scope="col">注册时间</th>
+                  <th scope="col">修改密码</th>
                 </tr>
               </thead>
               <tbody id="adminUserRows"></tbody>
@@ -407,15 +407,15 @@
       </section>
     </main>
 
-    <dialog id="upcomingDialog">
+    <dialog id="upcomingDialog" aria-labelledby="dashboardDetailTitle">
       <div class="dialog-card upcoming-dialog-card">
         <div class="dialog-head">
           <h2 id="dashboardDetailTitle">未来 30 天应收明细</h2>
           <button class="icon-btn" id="closeUpcomingDialog" type="button" aria-label="关闭">×</button>
         </div>
         <div class="dialog-toolbar">
-          <input id="dashboardDetailSearch" type="search" placeholder="筛选合同编号、公司、项目、款项类型" />
-          <select id="dashboardDetailPageSize">
+          <input id="dashboardDetailSearch" type="search" placeholder="筛选合同编号、公司、项目、款项类型" aria-label="筛选明细" />
+          <select id="dashboardDetailPageSize" aria-label="每页条数">
             <option value="10">每页 10 条</option>
             <option value="20">每页 20 条</option>
             <option value="50">每页 50 条</option>
@@ -430,12 +430,12 @@
           <table>
             <thead>
               <tr id="dashboardDetailHead">
-                <th>合同编号</th>
-                <th>公司名称</th>
-                <th>项目名称</th>
-                <th>款项类型</th>
-                <th>预计回款时间</th>
-                <th>款项金额</th>
+                <th scope="col">合同编号</th>
+                <th scope="col">公司名称</th>
+                <th scope="col">项目名称</th>
+                <th scope="col">款项类型</th>
+                <th scope="col">预计回款时间</th>
+                <th scope="col">款项金额</th>
               </tr>
             </thead>
             <tbody id="dashboardDetailRows"></tbody>
@@ -445,8 +445,8 @@
     </dialog>
 
     <script src="./vendor/anime.umd.min.js?v=4.4.1"></script>
-    <script src="./app.js?v=20260831-profile-years-2"></script>
-    <script src="./anime-motion.js?v=20260831-profile-years-2"></script>
+    <script src="./app.js?v=20261023-desc1"></script>
+    <script src="./anime-motion.js?v=20261023-desc1"></script>
   </body>
 </html>
 
