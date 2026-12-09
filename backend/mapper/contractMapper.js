@@ -352,10 +352,16 @@ function validateState(contracts, payments) {
 
 function assertMoney(value, label, positive = false) {
   const number = Number(value);
-  if (!Number.isFinite(number) || number < 0 || (positive && number <= 0) || number > 1_000_000_000_000) {
+  const text = String(value ?? 0).trim();
+  if (!text || !Number.isFinite(number) || number < 0 || (positive && number <= 0) || number > 1_000_000_000_000) {
     throw validationError(`${label} is invalid`);
   }
-  if (Math.round(number * 100) !== number * 100) throw validationError(`${label} has too many decimal places`);
+  // Validate decimal places as text: float equality (e.g. 19.99 * 100) is not
+  // exact in binary and wrongly rejected legitimate two-decimal amounts.
+  const match = /^\d+(?:\.(\d+))?$/.exec(text);
+  if (!match || /[1-9]/.test((match[1] || "").slice(2))) {
+    throw validationError(`${label} has too many decimal places`);
+  }
 }
 
 function isValidDate(value) {

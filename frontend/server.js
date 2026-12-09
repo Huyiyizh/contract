@@ -90,13 +90,16 @@ function injectRuntimeConfig(content) {
 }
 
 function proxyApi(req, res, url) {
-  const target = new URL(url.pathname + url.search, API_TARGET);
-  const proxyReq = http.request(
-    target,
-    {
-      method: req.method,
-      headers: { ...req.headers, host: target.host },
-    },
+    const target = new URL(url.pathname + url.search, API_TARGET);
+    // The backend sees this proxy as a loopback peer. Forward the real client
+    // address so IP-based login/code throttling is not shared by all users.
+    const clientIp = String(req.socket?.remoteAddress || "unknown").replace(/^::ffff:/, "");
+    const proxyReq = http.request(
+      target,
+      {
+        method: req.method,
+        headers: { ...req.headers, host: target.host, "x-forwarded-for": clientIp },
+      },
     (proxyRes) => {
       res.writeHead(proxyRes.statusCode || 500, proxyRes.headers);
       proxyRes.pipe(res);

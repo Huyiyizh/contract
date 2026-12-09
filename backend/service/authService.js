@@ -1,13 +1,10 @@
 const { DEFAULT_USERS } = require("../config/appConfig");
-const database = require("../config/database");
 const sessionMapper = require("../mapper/sessionMapper");
 const userMapper = require("../mapper/userMapper");
 const { cryptoId, hashPassword, randomHex, verifyPassword } = require("../utils/cryptoUtil");
 const emailCodeService = require("./emailCodeService");
 const permissionService = require("./permissionService");
 const { checkRateLimit, hashRateLimitKey } = require("../utils/rateLimiter");
-
-const sessions = new Map();
 
 async function initDefaultUsers() {
   for (const user of DEFAULT_USERS) {
@@ -78,17 +75,15 @@ async function resetPassword(raw) {
 async function requireAuth(req) {
   const token = bearerToken(req);
   if (!token) return null;
-  if (database.isMysql || !sessions.has(token)) {
-    const user = await sessionMapper.findUser(token);
-    if (user) return userWithPermissions(user);
-  }
-  return sessions.get(token) || null;
+  // The database is the only source of truth. An in-memory cache would keep
+  // expired or revoked tokens valid until restart when DB_DRIVER=sqlite.
+  const user = await sessionMapper.findUser(token);
+  return user ? userWithPermissions(user) : null;
 }
 
 async function logout(req) {
   const token = bearerToken(req);
   if (!token) return;
-  sessions.delete(token);
   await sessionMapper.revoke(token);
 }
 
@@ -117,11 +112,7 @@ function userWithPermissions(user) {
 
 async function createLoginResult(user) {
   const token = randomHex(32);
-  if (database.isMysql) await sessionMapper.create(token, user.id);
-  else {
-    await sessionMapper.create(token, user.id);
-    sessions.set(token, user);
-  }
+  await sessionMapper.create(token, user.id);
   return { status: 200, body: { ok: true, token, user } };
 }
 
@@ -150,7 +141,6 @@ function rateLimitLogin(ip, username) {
 async function clearSessionsForUsername(username) {
   const user = await userMapper.findByUsername(username, true);
   if (user) await sessionMapper.revokeByUserId(user.id);
-  for (const [token, sessionUser] of sessions) if (sessionUser.username === username) sessions.delete(token);
 }
 
 module.exports = { clearSessionsForUsername, initDefaultUsers, login, logout, registerUser, requireAuth, resetPassword };

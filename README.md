@@ -2,6 +2,8 @@
 
 这是原项目的独立副本。原目录 `../contract-mysql` 不会被此副本修改；本副本默认连接本机 `127.0.0.1:3388` 的隔离 MySQL 8 实例。
 
+> 注意：未配置 `.env` 时，`DB_DRIVER` 的代码默认值为 `sqlite`，应用实际使用 `data/contract-manager.sqlite`。要使用上述 MySQL 实例，请先复制 `.env.example` 为 `.env` 并设置 `DB_DRIVER=mysql`。
+
 ## 数据字段原则
 
 MySQL 业务表按现有 SQLite 数据库一对一映射：
