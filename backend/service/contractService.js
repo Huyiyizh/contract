@@ -3,6 +3,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { DatabaseSync } = require("node:sqlite");
 const { DATA_DIR, DB_PATH, DEFAULT_USER_ID } = require("../config/appConfig");
+const database = require("../config/database");
 const contractMapper = require("../mapper/contractMapper");
 const stateRevisionMapper = require("../mapper/stateRevisionMapper");
 
@@ -12,13 +13,19 @@ async function initContractData() {
 }
 
 async function readState(userId) {
-  const state = await contractMapper.readState(userId);
-  const revision = await stateRevisionMapper.getRevision(userId);
-  return { ...state, revision };
+  return database.withReadSnapshot(async (snapshot) => {
+    const state = await contractMapper.readState(userId, snapshot);
+    const revision = await stateRevisionMapper.getRevision(userId, snapshot);
+    return { ...state, revision };
+  });
 }
 
 async function writeState(raw, userId) {
   return contractMapper.writeState(raw, userId);
+}
+
+async function recordCollection(raw, userId) {
+  return contractMapper.recordCollection(raw, userId);
 }
 
 async function createUserDatabaseExport(user) {
@@ -125,4 +132,4 @@ function loadImportedData() {
   };
 }
 
-module.exports = { createUserDatabaseExport, initContractData, readState, writeState };
+module.exports = { createUserDatabaseExport, initContractData, readState, recordCollection, writeState };

@@ -18,6 +18,16 @@ async function handleContract(url, req, res, user) {
     return true;
   }
 
+  if (url.pathname === "/api/collections" && req.method === "POST") {
+    const result = await contractService.recordCollection(await readJson(req), user.id);
+    if (result.conflict) {
+      sendJson(res, { ok: false, ...result }, 409);
+      return true;
+    }
+    sendJson(res, { ok: true, ...result });
+    return true;
+  }
+
   if (url.pathname === "/api/database/download" && req.method === "GET") {
     await downloadDatabase(res, user);
     return true;

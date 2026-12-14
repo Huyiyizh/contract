@@ -3,8 +3,9 @@ const stateRevisionMapper = require("./stateRevisionMapper");
 const auditLogMapper = require("./auditLogMapper");
 const { cryptoId } = require("../utils/cryptoUtil");
 
-async function readState(userId) {
-  const contracts = await database.queryAll(
+async function readState(userId, reader = null) {
+  const queryAll = reader ? reader.all : database.queryAll;
+  const contracts = await queryAll(
     database.isMysql
       ? `SELECT id, no, company, project,
                 DATE_FORMAT(signed_date, '%Y-%m-%d') AS signedDate,
@@ -20,7 +21,7 @@ async function readState(userId) {
     [userId]
   );
 
-  const payments = await database.queryAll(
+  const payments = await queryAll(
     database.isMysql
       ? `SELECT p.id, p.contract_id AS contractId, p.installment_no AS installmentNo,
                 p.type, p.ratio, p.amount, p.paid,
@@ -41,7 +42,7 @@ async function readState(userId) {
     [userId]
   );
 
-  const collectionRows = await database.queryAll(
+  const collectionRows = await queryAll(
     database.isMysql
       ? `SELECT pc.id, pc.payment_id AS paymentId, pc.contract_id AS contractId,
                 pc.amount, DATE_FORMAT(pc.received_date, '%Y-%m-%d') AS receivedDate, pc.note
@@ -100,6 +101,82 @@ async function readState(userId) {
       };
     }),
   };
+}
+
+async function recordCollection(raw, userId) {
+  const { id, paymentId, amount, receivedDate, revision, allowOverpayment } = raw || {};
+  if (![id, paymentId].every((value) => typeof value === "string" && value.length > 0 && value.length <= 64 && value === value.trim())) {
+    throw validationError("Collection and payment IDs are required");
+  }
+  if (typeof amount !== "number") throw validationError("Collection amount is invalid");
+  assertMoney(amount, "Collection amount", true);
+  if (typeof receivedDate !== "string" || !receivedDate || !isValidDate(receivedDate)) {
+    throw validationError("Collection date is invalid");
+  }
+  if (!Number.isSafeInteger(revision) || revision < 0) throw validationError("State revision is invalid");
+
+  return database.withTransaction(async (tx) => {
+    const current = await stateRevisionMapper.lockRevision(tx, userId);
+    const payment = await tx.get(
+      `SELECT p.id, p.contract_id AS contractId, p.amount, p.paid
+         FROM payments p JOIN contracts c ON c.id = p.contract_id
+        WHERE p.id = ? AND c.user_id = ? AND c.deleted_at IS NULL`,
+      [paymentId, userId]
+    );
+    if (!payment || payment.id !== paymentId) throw validationError("Payment not found", 404);
+
+    const existing = await tx.get(
+      `SELECT id, payment_id AS paymentId, contract_id AS contractId, amount, received_date AS receivedDate, note
+         FROM payment_collections WHERE id = ?`,
+      [id]
+    );
+    if (existing && (
+      existing.id !== id || existing.paymentId !== paymentId || existing.contractId !== payment.contractId ||
+      Number(existing.amount) !== amount || normalizeDate(existing.receivedDate) !== receivedDate || existing.note
+    )) {
+      throw validationError("Collection ID is already in use", 409);
+    }
+    if (!existing && current !== revision) return { conflict: true, revision: current };
+
+    const ledger = await tx.get(
+      `SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS received, MAX(received_date) AS lastReceived
+         FROM payment_collections WHERE payment_id = ? AND contract_id = ?`,
+      [paymentId, payment.contractId]
+    );
+    const plannedCents = Math.round(Number(payment.amount) * 100);
+    const receivedCents = Math.round(Number(ledger.received) * 100);
+    const remainingCents = Math.max(plannedCents - receivedCents, 0);
+    const receipt = { id, amount, receivedDate, note: "" };
+    const alreadyPaid = Number(ledger.count) > 0 ? plannedCents > 0 && remainingCents === 0 : Boolean(payment.paid);
+    if (existing) {
+      return { revision: current, receipt, paid: alreadyPaid, remainingAmount: remainingCents / 100, replayed: true };
+    }
+    if (alreadyPaid) {
+      throw validationError("Payment is already fully received", 409);
+    }
+    const amountCents = Math.round(amount * 100);
+    if (amountCents > remainingCents && allowOverpayment !== true) {
+      throw validationError("Confirm the amount above the outstanding balance", 400);
+    }
+    if (await tx.get("SELECT id FROM payments WHERE id = ?", [id])) {
+      throw validationError("Collection ID is already in use", 409);
+    }
+
+    const remainingAmount = Math.max(remainingCents - amountCents, 0) / 100;
+    const paid = plannedCents > 0 && remainingAmount === 0;
+    const previousDate = normalizeDate(ledger.lastReceived);
+    const paidDate = paid ? (receivedDate > previousDate ? receivedDate : previousDate) : null;
+    await tx.run(
+      `INSERT INTO payment_collections (id, payment_id, contract_id, amount, received_date, note)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, paymentId, payment.contractId, amount, receivedDate, receipt.note]
+    );
+    await tx.run("UPDATE payments SET paid = ?, paid_date = ?, collection_recorded = 1 WHERE id = ?", [paid ? 1 : 0, paidDate, paymentId]);
+    const nextRevision = current + 1;
+    await stateRevisionMapper.setRevision(tx, userId, nextRevision);
+    await auditLogMapper.record(tx, userId, "record_collection", "payment_collection", id, { paymentId, amount, receivedDate });
+    return { revision: nextRevision, receipt, paid, remainingAmount, replayed: false };
+  });
 }
 
 async function writeState(raw, userId) {
@@ -369,12 +446,12 @@ function isValidDate(value) {
   const text = String(value);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
   const date = new Date(`${text}T00:00:00Z`);
-  return date.toISOString().slice(0, 10) === text;
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
-function validationError(message) {
+function validationError(message, statusCode = 400) {
   const error = new Error(message);
-  error.statusCode = 400;
+  error.statusCode = statusCode;
   return error;
 }
 
@@ -388,4 +465,4 @@ function sumMoney(values) {
   return values.reduce((total, value) => total + Math.round(Number(value || 0) * 100), 0) / 100;
 }
 
-module.exports = { countContracts, migrateLegacyOwners, readState, writeState };
+module.exports = { countContracts, migrateLegacyOwners, readState, recordCollection, writeState };

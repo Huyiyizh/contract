@@ -6,6 +6,7 @@ const { DATA_DIR, DB_DRIVER, DB_PATH, DEFAULT_USER_ID, MYSQL_CONFIG, ROOT } = re
 fs.mkdirSync(DATA_DIR, { recursive: true });
 let db = null;
 let pool = null;
+let sqliteTransactionTail = Promise.resolve();
 
 if (DB_DRIVER === "sqlite") {
   db = new DatabaseSync(DB_PATH);
@@ -160,11 +161,7 @@ async function withTransaction(callback) {
     const connection = await pool.getConnection();
     try {
       await connection.beginTransaction();
-      const result = await callback({
-        all: (sql, params = []) => queryAll(sql, params, connection),
-        get: (sql, params = []) => queryOne(sql, params, connection),
-        run: (sql, params = []) => execute(sql, params, connection),
-      });
+      const result = await callback(transactionQueries(connection));
       await connection.commit();
       return result;
     } catch (error) {
@@ -175,19 +172,45 @@ async function withTransaction(callback) {
     }
   }
 
-  db.exec("BEGIN");
+  const transaction = sqliteTransactionTail.then(async () => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = await callback(transactionQueries());
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  });
+  sqliteTransactionTail = transaction.catch(() => {});
+  return transaction;
+}
+
+async function withReadSnapshot(callback) {
+  if (DB_DRIVER !== "mysql") return withTransaction(callback);
+
+  const connection = await pool.getConnection();
   try {
-    const result = await callback({
-      all: (sql, params = []) => queryAll(sql, params),
-      get: (sql, params = []) => queryOne(sql, params),
-      run: (sql, params = []) => execute(sql, params),
-    });
-    db.exec("COMMIT");
+    await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    await connection.query("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY");
+    const result = await callback(transactionQueries(connection));
+    await connection.commit();
     return result;
   } catch (error) {
-    db.exec("ROLLBACK");
+    await connection.rollback();
     throw error;
+  } finally {
+    connection.release();
   }
+}
+
+function transactionQueries(connection) {
+  return {
+    all: (sql, params) => queryAll(sql, params, connection),
+    get: (sql, params) => queryOne(sql, params, connection),
+    run: (sql, params) => execute(sql, params, connection),
+  };
 }
 
 async function closeDatabase() {
@@ -229,5 +252,6 @@ module.exports = {
   isMysql: DB_DRIVER === "mysql",
   queryAll,
   queryOne,
+  withReadSnapshot,
   withTransaction,
 };

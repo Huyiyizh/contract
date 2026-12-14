@@ -6,6 +6,7 @@ const PAYMENT_TYPES = [FULL_PAYMENT_TYPE, "首付款", "中间款-1", "中间款
 
 const state = { contracts: [], payments: [] };
 let stateRevision = null;
+let pendingCollection = null;
 const adminState = { users: [] };
 const savedViewState = loadViewState();
 let authToken = localStorage.getItem(AUTH_TOKEN_KEY) || "";
@@ -60,6 +61,7 @@ const els = {
   },
   form: document.querySelector("#contractForm"),
   collectionForm: document.querySelector("#collectionForm"),
+  saveCollectionBtn: document.querySelector("#saveCollectionBtn"),
   entryTitle: document.querySelector("#entryTitle"),
   paymentEditorRows: document.querySelector("#paymentEditorRows"),
   contractRows: document.querySelector("#contractRows"),
@@ -129,7 +131,7 @@ document.querySelector("#addPaymentRowBtn").addEventListener("click", () => {
 });
 document.querySelector("#saveContractBtn").addEventListener("click", saveContractWithPayments);
 document.querySelector("#resetFormBtn").addEventListener("click", () => resetContractForm());
-document.querySelector("#saveCollectionBtn").addEventListener("click", saveCollection);
+els.saveCollectionBtn.addEventListener("click", saveCollection);
 document.querySelector("#contractSearch").addEventListener("input", scheduleContractsRender);
 els.contractCompanyFilter.addEventListener("change", renderContracts);
 els.contractStatusFilter.addEventListener("change", renderContracts);
@@ -272,9 +274,7 @@ async function initApp() {
     return;
   }
   try {
-    const loaded = await loadState();
-    state.contracts = loaded.contracts;
-    state.payments = loaded.payments;
+    applyLoadedState(await loadState());
   } catch {
     state.contracts = [];
     state.payments = [];
@@ -287,13 +287,21 @@ async function initApp() {
 }
 
 async function loadState() {
+  const token = authToken;
   const response = await apiFetch("/api/state", { cache: "no-store" });
   if (!response.ok) throw new Error("Failed to load database state");
   const raw = await response.json();
-  stateRevision = raw && raw.revision !== undefined ? raw.revision : null;
-  const normalized = normalizeState(raw);
-  contractNumberMigrationPending = normalized.contractNumbersChanged;
-  return normalized;
+  if (authToken !== token || !Array.isArray(raw?.contracts) || !Array.isArray(raw.payments)) {
+    throw new Error("Unable to use the loaded database state");
+  }
+  return { ...normalizeState(raw), revision: raw.revision ?? null };
+}
+
+function applyLoadedState(loaded) {
+  state.contracts = loaded.contracts;
+  state.payments = loaded.payments;
+  stateRevision = loaded.revision;
+  contractNumberMigrationPending = loaded.contractNumbersChanged;
 }
 
 function normalizeState(raw) {
@@ -419,9 +427,12 @@ async function persistState() {
   });
   if (response.status === 409) {
     const latest = await response.json().catch(() => null);
-    if (latest && latest.revision !== undefined) stateRevision = latest.revision;
-    await reloadStateAfterConflict();
-    showToast("数据已被其他设备或标签页更新，已重新载入最新数据，请重新确认后再保存。");
+    const refreshed = await reloadStateAfterConflict({ minimumRevision: latest?.revision });
+    if (authToken) {
+      showToast(refreshed
+        ? "数据已被其他设备或标签页更新，已重新载入最新数据，请重新确认后再保存。"
+        : "数据已被其他设备或标签页更新，请刷新页面后再保存。");
+    }
     return false;
   }
   if (!response.ok) {
@@ -445,15 +456,29 @@ async function persistGeneratedContractNumbersIfNeeded() {
   }
 }
 
-async function reloadStateAfterConflict() {
+async function reloadStateAfterConflict({ minimumRevision = 0, preserveCollectionDraft = false } = {}) {
+  const token = authToken;
+  let loaded;
   try {
-    const loaded = await loadState();
-    state.contracts = loaded.contracts;
-    state.payments = loaded.payments;
-    renderAll();
+    loaded = await loadState();
   } catch {
-    // If the reload fails, keep the current in-memory state so the user can retry.
+    return false;
   }
+  if (authToken !== token || !Number.isSafeInteger(loaded.revision) ||
+      loaded.revision < Math.max(minimumRevision, stateRevision ?? 0)) {
+    return false;
+  }
+
+  const draft = preserveCollectionDraft && currentView === "collection" && els.collectionPayment.value
+    ? { paymentId: els.collectionPayment.value, amount: els.collectionAmount.value, date: els.collectionDate.value }
+    : null;
+  applyLoadedState(loaded);
+  renderAll();
+  if (draft && els.collectionPayment.value === draft.paymentId) {
+    els.collectionAmount.value = draft.amount;
+    els.collectionDate.value = draft.date;
+  }
+  return true;
 }
 
 function createAuthUi() {
@@ -643,9 +668,7 @@ async function finishLogin(result) {
     switchView("adminUsers", { replaceRoute: true });
     return;
   }
-  const loaded = await loadState();
-  state.contracts = loaded.contracts;
-  state.payments = loaded.payments;
+  applyLoadedState(await loadState());
   showApp();
   await persistGeneratedContractNumbersIfNeeded();
   restoreView({ preferRoute: true });
@@ -700,6 +723,8 @@ function handleLoggedOut() {
   setUserMenuOpen(false);
   authToken = "";
   currentUser = null;
+  pendingCollection = null;
+  stateRevision = null;
   state.contracts = [];
   state.payments = [];
   localStorage.removeItem(AUTH_TOKEN_KEY);
@@ -894,9 +919,10 @@ function setAuthMode(mode) {
 
 function apiFetch(path, options = {}) {
   const headers = { ...(options.headers || {}) };
-  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const token = authToken;
+  if (token) headers.Authorization = `Bearer ${token}`;
   return fetch(`${API_BASE}${path}`, { ...options, headers }).then((response) => {
-    if (response.status === 401) handleLoggedOut();
+    if (response.status === 401 && authToken === token) handleLoggedOut();
     return response;
   });
 }
@@ -1899,44 +1925,105 @@ function updateCollectionDetail() {
 }
 
 async function saveCollection() {
-  if (!els.collectionForm.reportValidity()) return;
-  const payment = state.payments.find((item) => item.id === els.collectionPayment.value);
+  const button = els.saveCollectionBtn;
+  const token = authToken;
+  if (button.disabled || !token) return;
+  const payments = state.payments;
+  const payment = payments.find((item) => item.id === els.collectionPayment.value);
   if (!payment) {
     showToast("请选择需要录入回款的笔数。");
     return;
   }
-  const amount = Number(els.collectionAmount.value || 0);
+  const amount = Number(els.collectionAmount.value);
   const receivedDate = els.collectionDate.value;
-  if (!(amount > 0)) {
-    showToast("请输入本次实际到账金额。");
+  if (!(amount > 0 && amount <= 1_000_000_000_000) || Math.round(amount * 100) / 100 !== amount) {
+    showToast("请输入有效的到账金额，最多两位小数。");
     return;
   }
   if (!receivedDate) {
     showToast("请选择本次到账日期。");
     return;
   }
-  const previousState = cloneState();
+  if (!els.collectionForm.reportValidity()) return;
+  const revision = stateRevision;
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    showToast("请刷新回款数据后再保存。");
+    return;
+  }
+
+  const previous = pendingCollection?.token === token ? pendingCollection.request : null;
+  const retry = previous && previous.paymentId === payment.id && previous.amount === amount &&
+    previous.receivedDate === receivedDate;
   const remaining = remainingFor(payment);
-  if (amount - remaining > 0.005 && !confirm(`本次到账 ${moneyExact(amount)} 超过本期剩余应收 ${moneyExact(remaining)}，仍要记录吗？`)) {
+  const allowOverpayment = retry ? previous.allowOverpayment : Math.round(amount * 100) > Math.round(remaining * 100);
+  if (!retry && allowOverpayment && !confirm(`本次到账 ${moneyExact(amount)} 超过本期剩余应收 ${moneyExact(remaining)}，仍要记录吗？`)) {
     return;
   }
-  if (!Array.isArray(payment.collections)) payment.collections = [];
-  // Manual entry: append this hand-recorded receipt to the installment's ledger.
-  payment.collections.push({ id: createId(), amount, receivedDate, note: "" });
-  recomputePayment(payment);
-  let saved;
+  const request = { id: retry ? previous.id : createId(), paymentId: payment.id, amount, receivedDate, revision, allowOverpayment };
+  pendingCollection = { token, request };
+
+  const buttonText = button.textContent;
+  button.disabled = true;
+  button.textContent = "保存中…";
   try {
-    saved = await persistState();
+    const result = await apiJson("/api/collections", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (authToken !== token) return;
+
+    const receipt = result?.receipt;
+    if (result?.ok !== true || receipt?.id !== request.id || receipt.amount !== amount ||
+        receipt.receivedDate !== receivedDate || typeof receipt.note !== "string" ||
+        !Number.isSafeInteger(result.revision) || result.revision < 0 || typeof result.replayed !== "boolean" ||
+        typeof result.paid !== "boolean" || !Number.isFinite(result.remainingAmount) || result.remainingAmount < 0) {
+      showToast("回款保存结果未确认，请保持款项、金额和日期不变后重试。");
+      return;
+    }
+
+    let synced = false;
+    // A replay or a newer revision may include changes outside this form.
+    if (!result.replayed && stateRevision === revision && state.payments === payments && result.revision === revision + 1 &&
+        !payment.collections.some((item) => item.id === receipt.id)) {
+      const updated = recomputePayment({ ...payment, collections: [...payment.collections, receipt] });
+      if (updated.paid === result.paid && Math.round(remainingFor(updated) * 100) === Math.round(result.remainingAmount * 100)) {
+        Object.assign(payment, updated);
+        stateRevision = result.revision;
+        renderAll();
+        synced = true;
+      }
+    }
+    if (!synced) synced = await reloadStateAfterConflict({ minimumRevision: result.revision });
+    if (authToken !== token) return;
+    if (!synced) {
+      showToast("回款已保存，列表暂未刷新，请刷新页面核对。");
+      return;
+    }
+    pendingCollection = null;
+    showToast(result.paid ? "回款已保存，本期已收满。" : `回款已保存，本期还差 ${moneyExact(result.remainingAmount)}。`);
   } catch (error) {
-    restoreState(previousState);
-    renderAll();
-    showToast("回款保存失败，数据已恢复。");
-    console.error(error);
-    return;
+    if (authToken !== token) return;
+    if (error.status === 400) {
+      pendingCollection = null;
+      showToast(error.message === "Confirm the amount above the outstanding balance"
+        ? "本次到账金额超过剩余应收，请核对后再确认保存。"
+        : "回款未保存，请检查到账金额和回款日期。");
+    } else if (error.status === 404 || error.status === 409) {
+      pendingCollection = null;
+      const refreshed = await reloadStateAfterConflict({ preserveCollectionDraft: true });
+      if (authToken !== token) return;
+      showToast(refreshed
+        ? error.status === 404 ? "该款项已不可登记，请重新选择。" : "回款数据已更新，请核对最新余额后再保存。"
+        : "回款数据有变化，请刷新页面后重新核对。");
+    } else {
+      showToast("回款保存结果未确认，请保持款项、金额和日期不变后重试。");
+    }
+  } finally {
+    button.disabled = false;
+    button.textContent = buttonText;
   }
-  if (!saved) return;
-  renderAll();
-  showToast(payment.paid ? "回款已保存，本期已收满。" : `回款已保存，本期还差 ${moneyExact(remainingFor(payment))}。`);
 }
 
 function reminderRow(payment) {

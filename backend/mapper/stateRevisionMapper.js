@@ -1,12 +1,10 @@
 const database = require("../config/database");
 
-// Per-user "revision" counter used for optimistic concurrency on the whole-state
-// save endpoint. Every successful PUT /api/state bumps this by one; the client
-// echoes back the revision it loaded so a stale save can be rejected instead of
-// silently overwriting a change made on another device or browser tab.
-
-async function getRevision(userId) {
-  const row = await database.queryOne(
+// Whole-state saves and new receipts share a per-user revision so stale clients
+// cannot overwrite a payment that another browser just recorded.
+async function getRevision(userId, reader = null) {
+  const queryOne = reader ? reader.get : database.queryOne;
+  const row = await queryOne(
     "SELECT revision FROM user_state_revisions WHERE user_id = ?",
     [userId]
   );
