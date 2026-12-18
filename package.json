@@ -8,7 +8,7 @@
     "start": "node scripts/dev.js",
     "start:backend": "node backend/server.js",
     "start:frontend": "node frontend/server.js",
-    "check": "node --check backend/server.js && node --check backend/mapper/contractMapper.js && node --check frontend/server.js && node --check scripts/dev.js && node --check scripts/migrate-sqlite-to-mysql.js && node --check scripts/local-mysql.js && node scripts/check-contract-list-layout.js",
+    "check": "node --check backend/server.js && node --check backend/mapper/contractMapper.js && node --check frontend/server.js && node --check frontend/app.js && node --check scripts/dev.js && node --check scripts/migrate-sqlite-to-mysql.js && node --check scripts/local-mysql.js && node scripts/check-contract-list-layout.js",
     "mysql:schema": "node scripts/apply-mysql-schema.js",
     "migrate:mysql": "node scripts/migrate-sqlite-to-mysql.js",
     "backup:mysql": "node scripts/backup-mysql.js",

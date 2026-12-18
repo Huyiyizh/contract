@@ -129,7 +129,7 @@ function isConfiguredInitialPassword(password) {
 
 function rateLimitLogin(ip, username) {
   const ipLimit = checkRateLimit(`login-ip:${hashRateLimitKey(ip || "unknown")}`, 20, 10 * 60 * 1000);
-  const usernameLimit = checkRateLimit(`login-user:${hashRateLimitKey(username)}`, 10, 10 * 60 * 1000);
+  const usernameLimit = checkRateLimit(`login-user:${hashRateLimitKey(username.toLowerCase())}`, 10, 10 * 60 * 1000);
   const limited = ipLimit.allowed ? usernameLimit : ipLimit;
   if (limited.allowed) return null;
   return {

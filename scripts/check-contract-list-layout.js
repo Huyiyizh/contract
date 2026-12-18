@@ -2,10 +2,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const cssPath = path.join(__dirname, "..", "frontend", "styles.css");
-const css = fs.readFileSync(cssPath, "utf8");
+const css = fs.readFileSync(cssPath, "utf8").replace(/\r\n/g, "\n");
 
 // 每条断言对应一个用户可见的布局保证，而不是某条具体声明的写法。
 const checks = [
+  ["hidden 属性不被导航和布局样式覆盖", "[hidden] {\n  display: none !important;\n}"],
   ["合同列表为表格预留可读宽度，靠横向滚动而不是压缩列", "#contractsView .table-panel table"],
   ["合同列表预留宽度不小于 1080px", "min-width: 1080px;"],
   ["操作列有独立宽度，不被相邻列挤掉", "#contractsView .table-panel td:last-child"],

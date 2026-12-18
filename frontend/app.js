@@ -421,15 +421,22 @@ function restoreState(snapshot) {
 }
 
 async function persistState() {
+  const token = authToken;
+  if (!token) return false;
+  const revision = stateRevision;
+  const contracts = state.contracts;
+  const payments = state.payments;
   const response = await apiFetch("/api/state", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...state, revision: stateRevision }),
   });
+  if (authToken !== token) return false;
   if (response.status === 409) {
     const latest = await response.json().catch(() => null);
-    const refreshed = await reloadStateAfterConflict({ minimumRevision: latest?.revision });
-    if (authToken) {
+    if (authToken !== token) return false;
+    const refreshed = await reloadStateAfterConflict({ minimumRevision: latest?.revision, preserveCollectionDraft: true });
+    if (authToken === token) {
       showToast(refreshed
         ? "数据已被其他设备或标签页更新，已重新载入最新数据，请重新确认后再保存。"
         : "数据已被其他设备或标签页更新，请刷新页面后再保存。");
@@ -441,14 +448,22 @@ async function persistState() {
     throw new Error("Failed to save database state");
   }
   const body = await response.json().catch(() => ({}));
+  if (authToken !== token) return false;
+  if (stateRevision !== revision || state.contracts !== contracts || state.payments !== payments) {
+    const refreshed = await reloadStateAfterConflict({ minimumRevision: body?.revision, preserveCollectionDraft: true });
+    if (authToken !== token) return false;
+    if (!refreshed) showToast("数据已保存，最新列表暂未同步，请刷新页面核对。");
+    return refreshed;
+  }
   if (body && body.revision !== undefined) stateRevision = body.revision;
   return true;
 }
 
 async function persistGeneratedContractNumbersIfNeeded() {
   if (!contractNumberMigrationPending) return;
+  const token = authToken;
   try {
-    if (await persistState()) {
+    if (await persistState() && authToken === token) {
       contractNumberMigrationPending = false;
       showToast("原空白合同编号已按新规则自动补齐。");
     }
@@ -1856,7 +1871,7 @@ function renderCollectionCompanyOptions() {
   const companies = [
     ...new Set(
       state.contracts
-        .filter((contract) => contract.company && !isContractFullyPaid(contract))
+        .filter((contract) => contract.company)
         .filter((contract) => paymentsFor(contract.id).some((payment) => !payment.paid))
         .map((contract) => contract.company)
     ),
@@ -1890,7 +1905,7 @@ function collectionPaymentOption(payment) {
 function collectionPaymentsForCompany(company) {
   if (!company) return [];
   const contractIds = state.contracts
-    .filter((contract) => contract.company === company && !isContractFullyPaid(contract))
+    .filter((contract) => contract.company === company)
     .map((contract) => contract.id);
   return state.payments
     .filter((payment) => contractIds.includes(payment.contractId) && !payment.paid)
@@ -2300,7 +2315,9 @@ function focusDatePickerDay(date) {
 
 function shiftDatePickerMonth(delta) {
   const base = parseIsoDay(datePicker.active) || datePicker.month;
-  focusDatePickerDay(new Date(base.getFullYear(), base.getMonth() + delta, base.getDate()));
+  const shifted = new Date(base.getFullYear(), base.getMonth() + delta, 1);
+  const lastDay = new Date(shifted.getFullYear(), shifted.getMonth() + 1, 0).getDate();
+  focusDatePickerDay(new Date(shifted.getFullYear(), shifted.getMonth(), Math.min(base.getDate(), lastDay)));
 }
 
 function onDatePickerKeydown(event) {
@@ -2670,6 +2687,8 @@ function renumberPaymentRows() {
 }
 
 async function saveContractWithPayments() {
+  const token = authToken;
+  if (!token) return;
   syncRatioMode();
   recalcPaymentRows();
   els.paymentEditorRows.querySelectorAll(".payment-type").forEach((select) => {
@@ -2697,6 +2716,9 @@ async function saveContractWithPayments() {
   saveButton.textContent = "保存中...";
 
   const previousState = cloneState();
+  const revision = stateRevision;
+  let optimisticContracts;
+  let optimisticPayments;
   try {
     const id = fields.contractId.value || createId();
     const byRatio = fields.payByRatio.value === "true";
@@ -2749,12 +2771,24 @@ async function saveContractWithPayments() {
     if (index >= 0) state.contracts[index] = contract;
     else state.contracts.push(contract);
     state.payments = state.payments.filter((payment) => payment.contractId !== id).concat(nextPayments);
+    optimisticContracts = state.contracts;
+    optimisticPayments = state.payments;
     const saved = await persistState();
-    if (!saved) return;
+    if (!saved || authToken !== token) return;
     renderAll();
     showToast("合同已保存，款项明细已同步更新。");
     switchView("contracts");
   } catch (error) {
+    if (authToken !== token) return;
+    if (stateRevision !== revision || state.contracts !== optimisticContracts || state.payments !== optimisticPayments) {
+      const refreshed = await reloadStateAfterConflict({ preserveCollectionDraft: true });
+      if (authToken !== token) return;
+      showToast(refreshed
+        ? "合同保存未确认，已载入最新数据，请核对后重试。"
+        : "合同保存未确认，已保留当前数据，请刷新页面核对。");
+      console.error(error);
+      return;
+    }
     restoreState(previousState);
     renderAll();
     console.error(error);
@@ -2931,7 +2965,7 @@ function isUpcoming(payment) {
   const today = new Date(todayString());
   const due = new Date(payment.dueDate);
   const diff = (due - today) / 86400000;
-  return diff <= 30;
+  return diff >= 0 && diff <= 30;
 }
 
 function isMonthReceivable(payment) {
@@ -3067,7 +3101,7 @@ function dashboardDetailConfig(type, options = {}) {
     { key: "type", label: "款项类型" },
     { key: "date", label: "预计回款时间" },
     { key: "status", label: "状态" },
-    { key: "amount", label: "款项金额" },
+    { key: "amount", label: "剩余应收" },
     { key: "action", label: "操作", sortable: false },
   ];
   const contractHeaders = [
@@ -3223,14 +3257,14 @@ function receiptDetailRow({ payment, receipt }) {
 
 function paymentDetailRow(payment, options = {}) {
   const contract = findContract(payment.contractId);
-  const status = pendingDueStatus(payment);
+  const status = paymentStatus(payment);
   const row = {
     no: contract?.no || "",
     company: contract?.company || "",
     project: contract?.project || "",
     type: payment.type || "",
     date: options.date ?? payment.dueDate ?? "",
-    amount: options.amount ?? Number(payment.amount || 0),
+    amount: options.amount ?? (options.includeCollect ? remainingFor(payment) : Number(payment.amount || 0)),
   };
   if (options.includeStatus) {
     row.status = status.label;

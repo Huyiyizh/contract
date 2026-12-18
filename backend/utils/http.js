@@ -7,14 +7,18 @@ function readBody(req) {
     // are not replaced with U+FFFD.
     const decoder = new StringDecoder("utf8");
     let body = "";
+    let bytes = 0;
     let tooLarge = false;
     req.on("data", (chunk) => {
       if (tooLarge) return;
-      body += decoder.write(chunk);
-      if (body.length > 5_000_000) {
+      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      bytes += data.length;
+      if (bytes > 5_000_000) {
         tooLarge = true;
         body = "";
+        return;
       }
+      body += decoder.write(data);
     });
     req.on("end", () => {
       if (tooLarge) {
@@ -29,7 +33,13 @@ function readBody(req) {
 
 async function readJson(req) {
   try {
-    return JSON.parse((await readBody(req)) || "{}");
+    const body = JSON.parse((await readBody(req)) || "{}");
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      const error = new Error("JSON body must be an object");
+      error.statusCode = 400;
+      throw error;
+    }
+    return body;
   } catch (error) {
     if (error.message === "Request body too large") {
       error.statusCode = 413;

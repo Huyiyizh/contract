@@ -81,7 +81,7 @@ async function verifyCode(raw, expectedPurpose) {
   if (validateBase(username, email, purpose) || !/^\d{6}$/.test(code)) return false;
 
   const attemptLimit = checkRateLimit(
-    `code-verify:${purpose}:${hashRateLimitKey(`${username}:${email}`)}`,
+    `code-verify:${purpose}:${hashRateLimitKey(`${username.toLowerCase()}:${email}`)}`,
     20,
     10 * 60 * 1000
   );
@@ -93,7 +93,7 @@ async function verifyCode(raw, expectedPurpose) {
 function rateLimitEmail(ip, username, email, purpose) {
   const ipLimit = checkRateLimit(`email-ip:${hashRateLimitKey(ip || "unknown")}`, 10, 10 * 60 * 1000);
   const identityLimit = checkRateLimit(
-    `email-identity:${purpose}:${hashRateLimitKey(`${username}:${email}`)}`,
+    `email-identity:${purpose}:${hashRateLimitKey(`${username.toLowerCase()}:${email}`)}`,
     3,
     10 * 60 * 1000
   );

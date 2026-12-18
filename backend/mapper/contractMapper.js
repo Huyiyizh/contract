@@ -217,8 +217,11 @@ async function deleteContract(contractId, raw, userId) {
 async function writeState(raw, userId) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw validationError("State body must be an object");
   if (raw.revision === undefined || raw.revision === null) throw validationError("State revision is required");
-  const contracts = Array.isArray(raw.contracts) ? raw.contracts : [];
-  const payments = Array.isArray(raw.payments) ? raw.payments : [];
+  if (!Array.isArray(raw.contracts) || !Array.isArray(raw.payments)) {
+    throw validationError("Contracts and payments must be arrays");
+  }
+  const contracts = raw.contracts;
+  const payments = raw.payments;
   const clientRevision = raw.revision === undefined || raw.revision === null ? null : Number(raw.revision);
   if (clientRevision !== null && (!Number.isSafeInteger(clientRevision) || clientRevision < 0)) {
     throw validationError("State revision is invalid");
@@ -236,12 +239,23 @@ async function writeDirectState(contracts, payments, userId, clientRevision) {
 
     await assertRecordOwnership(tx, contracts, payments, userId);
 
-    if (database.isMysql) {
-      await tx.run("DELETE FROM contracts WHERE user_id = ?", [userId]);
-    } else {
-      await tx.run("DELETE FROM payments WHERE contract_id IN (SELECT id FROM contracts WHERE user_id = ?)", [userId]);
-      await tx.run("DELETE FROM contracts WHERE user_id = ?", [userId]);
-    }
+    // Only the active records are part of the client's snapshot. Archived
+    // records remain in storage, and explicit child deletes also support older
+    // schemas whose foreign keys do not cascade.
+    await tx.run(
+      `DELETE FROM payment_collections
+        WHERE contract_id IN (SELECT id FROM contracts WHERE user_id = ? AND deleted_at IS NULL)
+           OR payment_id IN (
+             SELECT p.id FROM payments p INNER JOIN contracts c ON c.id = p.contract_id
+              WHERE c.user_id = ? AND c.deleted_at IS NULL
+           )`,
+      [userId, userId]
+    );
+    await tx.run(
+      "DELETE FROM payments WHERE contract_id IN (SELECT id FROM contracts WHERE user_id = ? AND deleted_at IS NULL)",
+      [userId]
+    );
+    await tx.run("DELETE FROM contracts WHERE user_id = ? AND deleted_at IS NULL", [userId]);
 
     for (const contract of contracts) {
       await tx.run(
@@ -303,17 +317,18 @@ async function assertRecordOwnership(tx, contracts, payments, userId) {
 
   if (contractIds.length) {
     const rows = await tx.all(
-      `SELECT id, user_id FROM contracts WHERE id IN (${contractIds.map(() => "?").join(",")})`,
+      `SELECT id, user_id, deleted_at FROM contracts WHERE id IN (${contractIds.map(() => "?").join(",")})`,
       contractIds
     );
     if (rows.some((row) => String(row.user_id) !== String(userId))) {
       throw validationError("One or more contracts do not belong to the current user");
     }
+    if (rows.some((row) => row.deleted_at != null)) throw validationError("Archived contracts cannot be overwritten");
   }
 
   if (paymentIds.length) {
     const rows = await tx.all(
-      `SELECT p.id, c.user_id
+      `SELECT p.id, c.user_id, c.deleted_at
          FROM payments p
          INNER JOIN contracts c ON c.id = p.contract_id
         WHERE p.id IN (${paymentIds.map(() => "?").join(",")})`,
@@ -322,11 +337,12 @@ async function assertRecordOwnership(tx, contracts, payments, userId) {
     if (rows.some((row) => String(row.user_id) !== String(userId))) {
       throw validationError("One or more payments do not belong to the current user");
     }
+    if (rows.some((row) => row.deleted_at != null)) throw validationError("Archived payments cannot be overwritten");
   }
 
   if (collectionIds.length) {
     const rows = await tx.all(
-      `SELECT pc.id, c.user_id
+      `SELECT pc.id, c.user_id, c.deleted_at
          FROM payment_collections pc
          INNER JOIN contracts c ON c.id = pc.contract_id
         WHERE pc.id IN (${collectionIds.map(() => "?").join(",")})`,
@@ -335,6 +351,7 @@ async function assertRecordOwnership(tx, contracts, payments, userId) {
     if (rows.some((row) => String(row.user_id) !== String(userId))) {
       throw validationError("One or more collections do not belong to the current user");
     }
+    if (rows.some((row) => row.deleted_at != null)) throw validationError("Archived collections cannot be overwritten");
   }
 }
 
@@ -368,7 +385,7 @@ function paymentValues(payment, paymentId, collections) {
   const list = Array.isArray(collections) ? collections : [];
   const planned = Number(payment.amount || 0);
   const received = sumMoney(list.map((item) => item.amount));
-  const paid = planned > 0 && received + 0.005 >= planned;
+  const paid = list.length > 0 ? planned > 0 && received + 0.005 >= planned : Boolean(payment.paid);
   const lastReceived = list.reduce((latest, item) => (item.receivedDate > latest ? item.receivedDate : latest), "");
   const paidDate = paid ? lastReceived || normalizeDate(payment.paidDate) : "";
   return [
@@ -387,20 +404,20 @@ function paymentValues(payment, paymentId, collections) {
 }
 
 function collectionsForPayment(payment, paymentId) {
-  const fallbackDate = normalizeDate(payment.paidDate) || normalizeDate(payment.dueDate) || "";
+  const legacyReceivedDate = normalizeDate(payment.paidDate);
   const planned = Number(payment.amount || 0);
   const raw = Array.isArray(payment.collections) ? payment.collections : [];
   const list = raw
     .map((item) => ({
       id: String(item.id || cryptoId()),
       amount: Number(item.amount || 0),
-      receivedDate: normalizeDate(item.receivedDate) || fallbackDate,
+      receivedDate: normalizeDate(item.receivedDate),
       note: String(item.note || ""),
     }))
     .filter((item) => item.amount > 0 && item.receivedDate);
   if (list.length > 0) return list;
-  if (payment.paid && planned > 0 && fallbackDate) {
-    return [{ id: cryptoId(), amount: planned, receivedDate: fallbackDate, note: String(payment.note || "") }];
+  if (payment.paid && planned > 0 && legacyReceivedDate) {
+    return [{ id: cryptoId(), amount: planned, receivedDate: legacyReceivedDate, note: String(payment.note || "") }];
   }
   return [];
 }
@@ -456,7 +473,9 @@ function validateState(contracts, payments) {
       }
       collectionIds.add(collectionId);
       assertMoney(collection.amount, "Collection amount", true);
-      if (!isValidDate(collection.receivedDate)) throw validationError("Collection date is invalid");
+      if (typeof collection.receivedDate !== "string" || !collection.receivedDate || !isValidDate(collection.receivedDate)) {
+        throw validationError("Collection date is invalid");
+      }
       if (String(collection.note || "").length > 5000) throw validationError("Collection note is too long");
     }
   }

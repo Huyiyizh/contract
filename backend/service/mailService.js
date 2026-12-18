@@ -5,25 +5,47 @@ const { SMTP_CONFIG } = require("../config/appConfig");
 function readLine(socket) {
   return new Promise((resolve, reject) => {
     let buffer = "";
+    const cleanup = () => {
+      socket.off("data", onData);
+      socket.off("error", onError);
+      socket.off("end", onEnd);
+      socket.off("close", onEnd);
+    };
+    const onError = (error) => {
+      cleanup();
+      reject(error);
+    };
+    const onEnd = () => onError(new Error("SMTP connection closed before its response"));
     const onData = (chunk) => {
       buffer += chunk.toString("utf8");
-      const lines = buffer.split(/\r?\n/).filter(Boolean);
+      // A response can span TCP chunks. Wait for a complete final SMTP line.
+      const lines = buffer.slice(0, buffer.lastIndexOf("\n") + 1).split(/\r?\n/).filter(Boolean);
       const last = lines[lines.length - 1] || "";
       if (/^\d{3} /.test(last)) {
-        socket.off("data", onData);
+        cleanup();
         resolve(buffer);
       }
     };
+    if (socket.destroyed) {
+      reject(new Error("SMTP connection is closed"));
+      return;
+    }
     socket.on("data", onData);
-    socket.once("error", reject);
+    socket.once("error", onError);
+    socket.once("end", onEnd);
+    socket.once("close", onEnd);
   });
 }
 
 async function sendCommand(socket, command, expected) {
-  if (command) socket.write(`${command}\r\n`);
-  const response = await readLine(socket);
+  const pendingResponse = readLine(socket);
+  // DATA already ends in CRLF after its terminator. Appending another CRLF
+  // sends an empty SMTP command whose reply can be mistaken for QUIT's reply.
+  if (command) socket.write(command.endsWith("\r\n") ? command : `${command}\r\n`);
+  const response = await pendingResponse;
   if (expected && !response.startsWith(expected)) {
-    throw new Error(`SMTP command failed: ${command || "connect"}`);
+    // Commands can contain the SMTP password or a verification code.
+    throw new Error(`Unexpected SMTP response (expected ${expected}, received ${response.slice(0, 3)})`);
   }
   return response;
 }
@@ -75,7 +97,13 @@ async function sendEmail({ to, subject, text }) {
       "",
     ].join("\r\n");
     await sendCommand(socket, message, "250");
-    await sendCommand(socket, "QUIT", "221");
+    try {
+      await sendCommand(socket, "QUIT", "221");
+    } catch (error) {
+      // The server already accepted the message. Session cleanup cannot undo
+      // delivery and must not tell the user that sending their code failed.
+      console.error("SMTP session close failed:", error.message);
+    }
   } finally {
     socket.end();
   }
