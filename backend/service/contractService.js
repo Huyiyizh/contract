@@ -28,6 +28,10 @@ async function recordCollection(raw, userId) {
   return contractMapper.recordCollection(raw, userId);
 }
 
+async function deleteContract(contractId, raw, userId) {
+  return contractMapper.deleteContract(contractId, raw, userId);
+}
+
 async function createUserDatabaseExport(user) {
   const exportPath = path.join(DATA_DIR, `contract-manager-${user.username}-${Date.now()}.sqlite`);
   const exportDb = new DatabaseSync(exportPath);
@@ -132,4 +136,4 @@ function loadImportedData() {
   };
 }
 
-module.exports = { createUserDatabaseExport, initContractData, readState, recordCollection, writeState };
+module.exports = { createUserDatabaseExport, deleteContract, initContractData, readState, recordCollection, writeState };

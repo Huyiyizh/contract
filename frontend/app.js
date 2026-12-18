@@ -7,6 +7,7 @@ const PAYMENT_TYPES = [FULL_PAYMENT_TYPE, "首付款", "中间款-1", "中间款
 const state = { contracts: [], payments: [] };
 let stateRevision = null;
 let pendingCollection = null;
+let pendingContractDeletion = null;
 const adminState = { users: [] };
 const savedViewState = loadViewState();
 let authToken = localStorage.getItem(AUTH_TOKEN_KEY) || "";
@@ -2765,25 +2766,78 @@ async function saveContractWithPayments() {
 }
 
 async function deleteContract(id) {
-  if (!confirm("删除合同会同时删除它下面的款项子表，确定继续吗？")) return;
-  const previousState = cloneState();
-  state.contracts = state.contracts.filter((contract) => contract.id !== id);
-  state.payments = state.payments.filter((payment) => payment.contractId !== id);
-  if (activeDetailContractId === id) {
-    activeDetailContractId = "";
-    currentView = "contracts";
-  }
-  try {
-    if (!(await persistState())) return;
-  } catch (error) {
-    restoreState(previousState);
-    renderAll();
-    showToast("删除失败，数据已恢复。");
-    console.error(error);
+  const token = authToken;
+  if (!token || pendingContractDeletion?.token === token) return;
+  if (!findContract(id)) {
+    showToast("合同已不在当前列表，请刷新后核对。");
     return;
   }
-  persistViewState();
-  renderAll();
+  const revision = stateRevision;
+  if (!Number.isSafeInteger(revision) || revision < 0) {
+    showToast("合同版本尚未载入，请刷新页面后再删除。");
+    return;
+  }
+  if (!confirm("删除合同会同时删除它下面的款项和回款记录，确定继续吗？")) return;
+
+  const operation = { token, id };
+  pendingContractDeletion = operation;
+  const refresh = async (minimumRevision = 0) => {
+    const refreshed = await reloadStateAfterConflict({ minimumRevision, preserveCollectionDraft: true });
+    if (authToken !== token) return false;
+    if (refreshed && !findContract(id) && activeDetailContractId === id) {
+      activeDetailContractId = "";
+      if (currentView === "detail") switchView("contracts", { skipScroll: true, replaceRoute: true });
+      else persistViewState();
+    }
+    return refreshed;
+  };
+  let confirmedDeleted = false;
+  showToast("正在删除合同…");
+  try {
+    const result = await apiJson(`/api/contracts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (authToken !== token) return;
+    if (result?.ok !== true || result.contractId !== id || !Number.isSafeInteger(result.revision) || result.revision <= revision) {
+      throw new Error("Unable to confirm contract deletion");
+    }
+    confirmedDeleted = true;
+    const refreshed = await refresh(result.revision);
+    if (authToken !== token) return;
+    showToast(refreshed
+      ? findContract(id) ? "服务器已处理删除，但最新列表中仍有该合同，请重新核对。" : "合同及关联款项已删除。"
+      : "合同已删除，列表暂未刷新，请刷新页面核对。");
+  } catch (error) {
+    if (authToken !== token) return;
+    if (error.status === 400) {
+      showToast("删除请求未通过校验，请刷新合同列表后重试。");
+    } else if (error.status === 403) {
+      showToast("当前账号无权删除该合同，请核对登录账号。");
+    } else {
+      const refreshed = await refresh().catch(() => false);
+      if (authToken !== token) return;
+      if (confirmedDeleted) {
+        showToast("合同已删除，列表暂未刷新，请刷新页面核对。");
+      } else if (error.status === 404) {
+        showToast(refreshed
+          ? findContract(id) ? "该合同暂不可删除，已载入最新数据，请重新核对。" : "该合同已不存在，已载入最新数据。"
+          : "该合同暂不可删除，列表刷新失败，请刷新页面核对。");
+      } else if (error.status === 409) {
+        showToast(refreshed
+          ? "合同数据已更新，已重新载入，请核对后再删除。"
+          : "合同数据已更新，列表刷新失败，请刷新页面后再操作。");
+      } else {
+        showToast(refreshed
+          ? findContract(id) ? "删除结果尚未确认，已载入最新列表，请稍后刷新核对。" : "已重新核对最新数据，该合同已不存在。"
+          : "删除结果尚未确认，列表刷新失败，请稍后刷新核对。");
+      }
+    }
+  } finally {
+    if (pendingContractDeletion === operation) pendingContractDeletion = null;
+  }
 }
 
 function findContract(id) {

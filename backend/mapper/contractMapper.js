@@ -179,6 +179,41 @@ async function recordCollection(raw, userId) {
   });
 }
 
+async function deleteContract(contractId, raw, userId) {
+  if (typeof contractId !== "string" || !contractId || contractId.length > 64 || contractId !== contractId.trim()) {
+    throw validationError("Contract ID is invalid");
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) ||
+      !Number.isSafeInteger(raw.revision) || raw.revision < 0) {
+    throw validationError("State revision is invalid");
+  }
+
+  return database.withTransaction(async (tx) => {
+    const current = await stateRevisionMapper.lockRevision(tx, userId);
+    const contract = await tx.get(
+      "SELECT id FROM contracts WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+      [contractId, userId]
+    );
+    if (!contract || contract.id !== contractId) throw validationError("Contract not found", 404);
+    if (raw.revision !== current) return { conflict: true, revision: current };
+
+    // Older databases may have foreign keys without cascading deletes. Remove
+    // children explicitly, within the same transaction, before their parent.
+    await tx.run(
+      `DELETE FROM payment_collections
+        WHERE contract_id = ? OR payment_id IN (SELECT id FROM payments WHERE contract_id = ?)`,
+      [contractId, contractId]
+    );
+    await tx.run("DELETE FROM payments WHERE contract_id = ?", [contractId]);
+    await tx.run("DELETE FROM contracts WHERE id = ? AND user_id = ? AND deleted_at IS NULL", [contractId, userId]);
+
+    const revision = current + 1;
+    await stateRevisionMapper.setRevision(tx, userId, revision);
+    await auditLogMapper.record(tx, userId, "delete_contract", "contract", contractId, { revision });
+    return { contractId, revision };
+  });
+}
+
 async function writeState(raw, userId) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw validationError("State body must be an object");
   if (raw.revision === undefined || raw.revision === null) throw validationError("State revision is required");
@@ -465,4 +500,4 @@ function sumMoney(values) {
   return values.reduce((total, value) => total + Math.round(Number(value || 0) * 100), 0) / 100;
 }
 
-module.exports = { countContracts, migrateLegacyOwners, readState, recordCollection, writeState };
+module.exports = { countContracts, deleteContract, migrateLegacyOwners, readState, recordCollection, writeState };

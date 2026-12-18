@@ -3,6 +3,20 @@ const contractService = require("../service/contractService");
 const { readJson, sendJson } = require("../utils/http");
 
 async function handleContract(url, req, res, user) {
+  const contractPath = /^\/api\/contracts\/([^/]+)$/.exec(url.pathname);
+  if (contractPath && req.method === "DELETE") {
+    let contractId;
+    try {
+      contractId = decodeURIComponent(contractPath[1]);
+    } catch {
+      sendJson(res, { error: "Contract ID is invalid" }, 400);
+      return true;
+    }
+    const result = await contractService.deleteContract(contractId, await readJson(req), user.id);
+    sendJson(res, { ok: !result.conflict, ...result }, result.conflict ? 409 : 200);
+    return true;
+  }
+
   if (url.pathname === "/api/state" && req.method === "GET") {
     sendJson(res, await contractService.readState(user.id));
     return true;
